@@ -1,0 +1,133 @@
+/*
+ * SKIN · Nexus — "cromo forjado bajo neón".
+ *
+ * Muestreado directamente del logo de RR Nexus: un monograma de cromo cepillado
+ * dentro de un escudo de neón azul eléctrico sobre una placa casi negra con
+ * tinte navy. Los píxeles brillantes del logo caen enteros entre azur y cian
+ * (H≈180–240, saturación media 0.41): cero tonos cálidos.
+ *
+ * Muestras del original:
+ *   neón   #65F8FD (núcleo) → #23E2F5 → #0083F9 → #013775 (halo profundo)
+ *   cromo  #FFFFFF → #C0C0C0 → #7D8288 → #42464E
+ *   placa  #000004 · #000308 (negro con B > R,G)
+ *
+ * Mapeo de roles:
+ *   accent    → azul eléctrico (la voz de la marca: el neón del escudo)
+ *   accent-2  → cian neón      (profundidad / secundario: el núcleo del trazo)
+ *   highlight → ámbar          ("nuevo" / atención)
+ *
+ * El ámbar es deliberadamente la ÚNICA nota cálida del sistema. En una paleta
+ * 100% fría hace falta un contrapunto para que "atención" signifique algo; al
+ * ser el único tono cálido, no compite con nada y siempre destaca.
+ *
+ * Fuentes: se mantienen las cuatro del ecosistema (Big Shoulders / Mona Sans /
+ * DM Sans / JetBrains Mono — ver ../../fonts/fonts.ts). El display condensado y
+ * biselado de Big Shoulders rima con las letras del logo.
+ *
+ * Siguiendo ../../doctrine/02-color.md: se conservan los valores de L de dusk
+ * (son la estructura del tema) y se desplazan H y C. Los neutros llevan hue
+ * 250–255 con chroma bajo pero nunca cero — un gris puro es un tell.
+ *
+ * Orden de import:
+ *   @import ".../skins/nexus.css";
+ *   @import ".../theme.css";
+ */
+
+/* ── Light — cromo sobre papel frío ─────────────────────────────────────────
+ * No se usa en la v1 (la app arranca fija en .dark), pero queda completo y con
+ * contraste comprobado para el día que se quiera activar el toggle. */
+:root {
+  --color-bg-token: oklch(0.975 0.007 250);
+  --color-surface-token: oklch(0.995 0.004 250);
+  --color-surface-2-token: oklch(0.945 0.008 250);
+  --color-surface-3-token: oklch(0.915 0.011 250);
+  --color-border-token: oklch(0.875 0.013 250);
+  --color-border-strong-token: oklch(0.770 0.018 250);
+  --color-muted-token: oklch(0.925 0.008 250);
+  --color-muted-foreground-token: oklch(0.450 0.024 252);
+  --color-foreground-token: oklch(0.170 0.024 255);
+
+  --color-primary-token: oklch(0.50 0.21 250);
+  --color-primary-foreground-token: oklch(0.99 0 0);
+  --color-accent-token: oklch(0.50 0.21 250);           /* azul eléctrico */
+  --color-accent-foreground-token: oklch(0.99 0 0);
+  --color-accent-2-token: oklch(0.54 0.13 205);         /* cian neón, atenuado */
+  --color-highlight-token: oklch(0.80 0.15 82);         /* ámbar */
+
+  --color-success-token: oklch(0.55 0.15 155);
+  --color-warning-token: oklch(0.75 0.16 80);
+  --color-danger-token: oklch(0.55 0.22 25);
+
+  /* Hues de módulo — ver el bloque de .dark para la doctrina de uso. */
+  --module-panel: oklch(0.50 0.21 250);
+  --module-gimnasio: oklch(0.52 0.19 25);
+  --module-nutricion: oklch(0.50 0.15 130);
+  --module-salud: oklch(0.52 0.12 200);
+  --module-habitos: oklch(0.52 0.19 300);
+  --module-objetivos: oklch(0.58 0.15 60);
+  --module-diario: oklch(0.52 0.18 320);
+  --module-finanzas: oklch(0.52 0.14 155);
+  --module-formacion: oklch(0.58 0.13 86);
+  --module-trabajo: oklch(0.52 0.20 265);
+  --module-lecturas: oklch(0.52 0.18 285);
+  --module-viajes: oklch(0.52 0.12 175);
+  --module-hogar: oklch(0.55 0.15 40);
+}
+
+/* ── Dark — placa casi negra bajo neón (por defecto) ────────────────────── */
+.dark {
+  --color-bg-token: oklch(0.135 0.022 255);
+  --color-surface-token: oklch(0.175 0.024 255);
+  --color-surface-2-token: oklch(0.215 0.026 255);
+  --color-surface-3-token: oklch(0.255 0.028 255);
+  --color-border-token: oklch(0.295 0.030 255);
+  --color-border-strong-token: oklch(0.400 0.034 255);
+  --color-muted-token: oklch(0.230 0.026 255);
+  --color-muted-foreground-token: oklch(0.740 0.022 255);
+  --color-foreground-token: oklch(0.960 0.008 250);
+
+  --color-primary-token: oklch(0.68 0.19 250);
+  --color-primary-foreground-token: oklch(0.13 0.022 255);
+  --color-accent-token: oklch(0.68 0.19 250);           /* azul eléctrico */
+  --color-accent-foreground-token: oklch(0.13 0.022 255);
+  --color-accent-2-token: oklch(0.80 0.14 205);         /* cian neón */
+  --color-highlight-token: oklch(0.82 0.16 82);         /* ámbar */
+
+  --color-success-token: oklch(0.74 0.16 155);
+  --color-warning-token: oklch(0.83 0.17 80);
+  --color-danger-token: oklch(0.68 0.22 25);
+
+  /* ── Hues de módulo ──────────────────────────────────────────────────────
+   * Cada módulo del nexus tiene su tono de identidad. Es el patrón
+   * --color-cat-* de quiniela-mundial generalizado: un hue por dominio,
+   * consumido con .glow-cat (que usa currentColor) y como raíl.
+   *
+   * Los tres sistemas externos heredan el color real de su marca, para que el
+   * hub no invente identidades que ya existen:
+   *   finanzas  → el verde #00c896 de rr-finance
+   *   formacion → el oro del skin academy
+   *   trabajo   → el indigo del skin dusk de rr-coworker
+   *
+   * REGLA DURA (02-color.md: "a rainbow of accent colors is the fastest way to
+   * look generated"): el hue de módulo aparece SOLO como raíl de 2px, color de
+   * icono, y la regla del eyebrow en las páginas de ese módulo. Nunca rellena
+   * una superficie grande y nunca hay más de uno por fila. El brillo
+   * (shadow-accent, .live-glow, focus ring) es SIEMPRE el azur del accent.
+   *
+   * L y C están ajustados por tono para que los trece se lean como hermanos y
+   * ninguno se salga del gamut sRGB (los cianes y verdes aguantan menos chroma
+   * que los azules y magentas a la misma luminosidad). */
+  --module-panel: oklch(0.68 0.19 250);       /* = accent: el hub no tiene tono propio */
+  --module-gimnasio: oklch(0.72 0.17 25);     /* ascua — esfuerzo */
+  --module-nutricion: oklch(0.76 0.15 130);   /* lima — fresco */
+  --module-salud: oklch(0.78 0.12 200);       /* cian clínico */
+  --module-habitos: oklch(0.72 0.17 300);     /* violeta — repetición */
+  --module-objetivos: oklch(0.80 0.15 60);    /* naranja diana */
+  --module-diario: oklch(0.74 0.17 320);      /* magenta — introspección */
+  --module-finanzas: oklch(0.76 0.15 155);    /* verde rr-finance */
+  --module-formacion: oklch(0.80 0.14 86);    /* oro rr-academy */
+  --module-trabajo: oklch(0.68 0.18 265);     /* indigo rr-coworker */
+  --module-lecturas: oklch(0.72 0.16 285);    /* púrpura */
+  --module-viajes: oklch(0.78 0.12 175);      /* turquesa */
+  --module-hogar: oklch(0.76 0.14 40);        /* terracota */
+}

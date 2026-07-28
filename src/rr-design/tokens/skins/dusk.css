@@ -1,0 +1,69 @@
+/*
+ * SKIN · Dusk — a topic-agnostic default. Same rr-design DNA (dual-theme with
+ * mood, grain, mono eyebrows, condensed display) with a neutral, modern
+ * palette that fits most products out of the box. Light theme is a cool
+ * paper; dark theme is a deep slate-indigo at dusk.
+ *
+ * Role mapping:
+ *   accent    → indigo (the brand voice)
+ *   accent-2  → teal   (depth / secondary)
+ *   highlight → amber  ("new" / attention)
+ *
+ * Recommended fonts (see ../../doctrine/01-typography.md for pairings):
+ *   display   → Big Shoulders / Archivo Expanded / Anton
+ *   editorial → Mona Sans / Newsreader (serif) / Fraunces
+ *   sans      → DM Sans / Inter / Geist
+ *   mono      → JetBrains Mono / Geist Mono
+ *
+ * Import order:
+ *   @import ".../skins/dusk.css";
+ *   @import ".../theme.css";
+ */
+
+/* Light — cool paper */
+:root {
+  --color-bg-token: oklch(0.98 0.006 250);
+  --color-surface-token: oklch(0.995 0.003 250);
+  --color-surface-2-token: oklch(0.95 0.006 250);
+  --color-surface-3-token: oklch(0.92 0.008 250);
+  --color-border-token: oklch(0.88 0.010 250);
+  --color-border-strong-token: oklch(0.78 0.014 250);
+  --color-muted-token: oklch(0.93 0.006 250);
+  --color-muted-foreground-token: oklch(0.46 0.020 260);
+  --color-foreground-token: oklch(0.18 0.020 265);
+
+  --color-primary-token: oklch(0.52 0.20 265);
+  --color-primary-foreground-token: oklch(0.99 0 0);
+  --color-accent-token: oklch(0.52 0.20 265);           /* indigo */
+  --color-accent-foreground-token: oklch(0.99 0 0);
+  --color-accent-2-token: oklch(0.55 0.12 190);         /* teal */
+  --color-highlight-token: oklch(0.80 0.15 80);         /* amber */
+
+  --color-success-token: oklch(0.55 0.15 150);
+  --color-warning-token: oklch(0.75 0.16 80);
+  --color-danger-token: oklch(0.55 0.22 25);
+}
+
+/* Dark — dusk slate-indigo (default) */
+.dark {
+  --color-bg-token: oklch(0.15 0.020 265);
+  --color-surface-token: oklch(0.185 0.022 265);
+  --color-surface-2-token: oklch(0.225 0.024 265);
+  --color-surface-3-token: oklch(0.265 0.026 265);
+  --color-border-token: oklch(0.30 0.028 265);
+  --color-border-strong-token: oklch(0.40 0.030 265);
+  --color-muted-token: oklch(0.24 0.024 265);
+  --color-muted-foreground-token: oklch(0.74 0.020 265);
+  --color-foreground-token: oklch(0.96 0.006 250);
+
+  --color-primary-token: oklch(0.66 0.19 265);
+  --color-primary-foreground-token: oklch(0.14 0.02 265);
+  --color-accent-token: oklch(0.66 0.19 265);           /* indigo */
+  --color-accent-foreground-token: oklch(0.14 0.02 265);
+  --color-accent-2-token: oklch(0.72 0.13 190);         /* teal */
+  --color-highlight-token: oklch(0.82 0.16 82);         /* amber */
+
+  --color-success-token: oklch(0.74 0.16 150);
+  --color-warning-token: oklch(0.83 0.17 80);
+  --color-danger-token: oklch(0.68 0.22 25);
+}

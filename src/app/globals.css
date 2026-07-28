@@ -1,0 +1,8 @@
+/* rr-design: el skin primero, luego el motor agnóstico de skin, y por último las
+ * utilidades propias de nexus.
+ *
+ * theme.css ya hace `@import "tailwindcss"` y `@plugin "tailwindcss-animate"`,
+ * así que aquí NO va ningún import de tailwind: duplicarlo rompe el build. */
+@import "../rr-design/tokens/skins/nexus.css";
+@import "../rr-design/tokens/theme.css";
+@import "./nexus.css";

@@ -1,0 +1,139 @@
+/*
+ * nexus.css — utilidades propias de RR Nexus, encima del motor de rr-design.
+ *
+ * Aquí SOLO va lo que es específico de este producto y no pertenece al sistema
+ * compartido. Si algo de este fichero acaba sirviendo a tres apps, su sitio es
+ * rr-design/tokens/theme.css, no aquí.
+ *
+ * Dos familias:
+ *   1. El sistema de hues de módulo (--mod) — la identidad por dominio.
+ *   2. El motivo de la regla de neón — el detalle sacado del logo.
+ */
+
+@layer base {
+  /* Los selectores nativos (date, time, number) heredan el tema oscuro en vez
+   * de aparecer como un rectángulo blanco. */
+  input,
+  select,
+  textarea {
+    color-scheme: dark;
+  }
+}
+
+@layer utilities {
+  /* ── Sistema de hues de módulo ───────────────────────────────────────────
+   * El componente pone `style={{ "--mod": "var(--module-gimnasio)" }}` (el
+   * nombre sale de nav-config, nunca un hex) y sus hijos usan estas utilidades.
+   * Si --mod no está definido, todo cae con elegancia al accent del skin.
+   *
+   * Recordatorio de la regla dura: raíl, icono y regla del eyebrow. Nada más. */
+  .text-mod {
+    color: var(--mod, var(--color-accent));
+  }
+  .bg-mod {
+    background-color: var(--mod, var(--color-accent));
+  }
+  .border-mod {
+    border-color: var(--mod, var(--color-accent));
+  }
+  /* Relleno tenue: para un chip o un icono en su cuadrado, nunca para un panel. */
+  .tint-mod {
+    background-color: color-mix(in oklch, var(--mod, var(--color-accent)) 12%, transparent);
+  }
+  /* El único brillo con color de módulo permitido, y como máximo uno por pantalla. */
+  .shadow-mod {
+    box-shadow:
+      0 0 0 1px color-mix(in oklch, var(--mod, var(--color-accent)) 30%, transparent),
+      0 22px 50px -22px color-mix(in oklch, var(--mod, var(--color-accent)) 45%, transparent);
+  }
+
+  /* Halo del logo: el cromo del monograma necesita algo de aire luminoso
+   * detrás para no parecer pegado sobre el fondo. Solo en la portada y el login. */
+  .glow-logo {
+    filter: drop-shadow(0 0 34px color-mix(in oklch, var(--color-accent) 22%, transparent));
+  }
+
+  /* ── Regla de neón ───────────────────────────────────────────────────────
+   * El motivo literal del logo: la línea de neón cian que enmarca "NEXUS" por
+   * arriba y por abajo. Se usa para separar bandas mayores — no como divisor
+   * genérico (para eso está border-border). */
+  .neon-rule {
+    height: 1px;
+    border: 0;
+    background: linear-gradient(
+      to right,
+      transparent,
+      color-mix(in oklch, var(--color-accent) 80%, transparent) 12%,
+      color-mix(in oklch, var(--color-accent-2) 90%, transparent) 50%,
+      color-mix(in oklch, var(--color-accent) 80%, transparent) 88%,
+      transparent
+    );
+    box-shadow:
+      0 0 6px color-mix(in oklch, var(--color-accent-2) 40%, transparent),
+      0 0 18px color-mix(in oklch, var(--color-accent) 22%, transparent);
+  }
+  /* Variante corta y alineada a la izquierda, para cabeceras de sección. */
+  .neon-rule-short {
+    height: 1px;
+    border: 0;
+    background: linear-gradient(
+      to right,
+      color-mix(in oklch, var(--color-accent-2) 90%, transparent),
+      transparent
+    );
+    box-shadow: 0 0 6px color-mix(in oklch, var(--color-accent-2) 35%, transparent);
+  }
+
+  /* ── Máscaras de desvanecido ─────────────────────────────────────────────
+   * Una textura que choca a pelo contra el borde de su caja delata la
+   * plantilla. Estas máscaras la disuelven. */
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
+  }
+  .mask-fade-r {
+    mask-image: linear-gradient(to right, black 0%, black 60%, transparent 100%);
+  }
+  /* Para tickers: se disuelve por los dos lados, así el bucle no se ve entrar. */
+  .mask-fade-x {
+    mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
+  }
+  .mask-fade-radial {
+    mask-image: radial-gradient(ellipse 75% 70% at 30% 30%, black 30%, transparent 75%);
+  }
+
+  /* ── Scrollbar de la barra lateral ───────────────────────────────────────
+   * Invisible en reposo; al pasar el ratón aparece una barra tenue en accent y
+   * se desvanece con retardo al salir. Portado de quiniela-mundial, donde el
+   * patrón nació. */
+  .sidebar-scroll-hover {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 0.4s ease-out 1.5s;
+  }
+  .sidebar-scroll-hover:hover {
+    scrollbar-color: color-mix(in oklch, var(--color-accent) 55%, transparent) transparent;
+    transition: scrollbar-color 0.15s ease-out 0s;
+  }
+  .sidebar-scroll-hover::-webkit-scrollbar {
+    width: 6px;
+  }
+  .sidebar-scroll-hover::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .sidebar-scroll-hover::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border-radius: 999px;
+    transition: background-color 0.4s ease-out 1.5s;
+  }
+  .sidebar-scroll-hover:hover::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklch, var(--color-accent) 55%, transparent);
+    transition: background-color 0.15s ease-out 0s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-scroll-hover,
+    .sidebar-scroll-hover::-webkit-scrollbar-thumb {
+      transition: none;
+    }
+  }
+}

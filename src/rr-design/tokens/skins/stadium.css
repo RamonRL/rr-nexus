@@ -1,0 +1,66 @@
+/*
+ * SKIN · Stadium Editorial — the original rr-design skin (born on Quiniela
+ * Mundial). Mood: late-night match under stadium lights. Light theme reads
+ * like warm newsprint; dark theme is deep blue ink glowing with arena red.
+ *
+ * Role mapping:
+ *   accent    → arena red   (the brand voice)
+ *   accent-2  → pitch green (depth / secondary)
+ *   highlight → referee gold (awards / "new")
+ *
+ * Recommended fonts (wire in the app via next/font → *-loaded vars):
+ *   display   → Big Shoulders     editorial → Mona Sans
+ *   sans      → DM Sans           mono      → JetBrains Mono
+ *
+ * Import order in your global stylesheet:
+ *   @import ".../skins/stadium.css";
+ *   @import ".../theme.css";
+ */
+
+/* Light — newsprint */
+:root {
+  --color-bg-token: oklch(0.97 0.012 80);
+  --color-surface-token: oklch(0.995 0.005 80);
+  --color-surface-2-token: oklch(0.95 0.008 80);
+  --color-surface-3-token: oklch(0.92 0.012 80);
+  --color-border-token: oklch(0.88 0.015 80);
+  --color-border-strong-token: oklch(0.78 0.02 80);
+  --color-muted-token: oklch(0.93 0.008 80);
+  --color-muted-foreground-token: oklch(0.46 0.025 70);
+  --color-foreground-token: oklch(0.16 0.02 60);
+
+  --color-primary-token: oklch(0.55 0.20 28);
+  --color-primary-foreground-token: oklch(0.99 0 0);
+  --color-accent-token: oklch(0.55 0.20 28);            /* arena red */
+  --color-accent-foreground-token: oklch(0.99 0 0);
+  --color-accent-2-token: oklch(0.40 0.14 145);         /* pitch green */
+  --color-highlight-token: oklch(0.78 0.16 80);         /* referee gold */
+
+  --color-success-token: oklch(0.55 0.16 145);
+  --color-warning-token: oklch(0.74 0.18 80);
+  --color-danger-token: oklch(0.55 0.22 25);
+}
+
+/* Dark — stadium under the lights (default) */
+.dark {
+  --color-bg-token: oklch(0.13 0.018 260);
+  --color-surface-token: oklch(0.165 0.020 260);
+  --color-surface-2-token: oklch(0.205 0.022 260);
+  --color-surface-3-token: oklch(0.245 0.025 260);
+  --color-border-token: oklch(0.28 0.025 260);
+  --color-border-strong-token: oklch(0.38 0.030 260);
+  --color-muted-token: oklch(0.22 0.022 260);
+  --color-muted-foreground-token: oklch(0.74 0.018 260);
+  --color-foreground-token: oklch(0.96 0.008 80);
+
+  --color-primary-token: oklch(0.70 0.20 28);
+  --color-primary-foreground-token: oklch(0.10 0.02 260);
+  --color-accent-token: oklch(0.68 0.22 28);            /* arena red glow */
+  --color-accent-foreground-token: oklch(0.10 0.02 260);
+  --color-accent-2-token: oklch(0.58 0.18 145);         /* pitch green */
+  --color-highlight-token: oklch(0.83 0.18 80);         /* warm gold */
+
+  --color-success-token: oklch(0.74 0.18 145);
+  --color-warning-token: oklch(0.83 0.18 80);
+  --color-danger-token: oklch(0.68 0.22 25);
+}

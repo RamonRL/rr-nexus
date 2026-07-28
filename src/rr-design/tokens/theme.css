@@ -1,0 +1,304 @@
+/*
+ * ATELIER · theme.css — the SKIN-AGNOSTIC layer.
+ *
+ * This file is the invariant "engine" of the design system: the Tailwind v4
+ * @theme mapping, the base layer, and the signature utility library (texture,
+ * depth, motion). It defines NO literal colors — those live in a skin file
+ * under ./skins/*.css. An app imports exactly one skin + this file:
+ *
+ *   @import "./skins/dusk.css";   (or stadium.css, or your own)
+ *   @import "./theme.css";
+ *
+ * The names here (--color-surface, --color-accent, .grain, .reveal…) never
+ * change from app to app. That stability IS the brand: swap the skin, keep
+ * the system. See ../doctrine/ for the why behind every choice.
+ *
+ * Requires: Tailwind CSS v4, tailwindcss-animate.
+ */
+
+@import "tailwindcss";
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ─────────────────────────── Token → Tailwind map ───────────────────────────
+ * Each semantic token resolves to a *-token custom property that the active
+ * skin sets for :root (light) and .dark (dark). Utilities like bg-surface,
+ * text-accent, border-border-strong all flow from here. */
+@theme inline {
+  --color-bg: var(--color-bg-token);
+  --color-surface: var(--color-surface-token);
+  --color-surface-2: var(--color-surface-2-token);
+  --color-surface-3: var(--color-surface-3-token);
+  --color-border: var(--color-border-token);
+  --color-border-strong: var(--color-border-strong-token);
+  --color-muted: var(--color-muted-token);
+  --color-muted-foreground: var(--color-muted-foreground-token);
+  --color-foreground: var(--color-foreground-token);
+
+  /* Semantic roles — the skin decides the hues, the names stay put.
+   *   accent    → the primary brand voice (buttons, active state, focus)
+   *   accent-2  → a secondary/supporting accent (depth, alt category)
+   *   highlight → a warm attention color (badges, "new", awards)         */
+  --color-primary: var(--color-primary-token);
+  --color-primary-foreground: var(--color-primary-foreground-token);
+  --color-accent: var(--color-accent-token);
+  --color-accent-foreground: var(--color-accent-foreground-token);
+  --color-accent-2: var(--color-accent-2-token);
+  --color-highlight: var(--color-highlight-token);
+
+  --color-success: var(--color-success-token);
+  --color-warning: var(--color-warning-token);
+  --color-danger: var(--color-danger-token);
+
+  /* Four type roles. The skin feeds the *-loaded vars (via next/font or
+   * @font-face); the fallbacks below keep the character if a load fails. */
+  --font-display: var(--font-display-loaded), "Arial Narrow", Impact, ui-sans-serif, sans-serif;
+  --font-editorial: var(--font-editorial-loaded), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-sans-loaded), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono-loaded), ui-monospace, "SF Mono", monospace;
+
+  /* Modular scale for radius — small, calm corners; big radii only on heroes. */
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+  --radius-2xl: 2rem;
+
+  /* Elevation is quiet (two soft ambient shadows); the *accent* glows are the
+   * expressive ones — used sparingly on live/active/hero surfaces. */
+  --shadow-elev-1: 0 1px 2px rgb(0 0 0 / 0.10), 0 1px 3px rgb(0 0 0 / 0.18);
+  --shadow-elev-2: 0 8px 24px -8px rgb(0 0 0 / 0.35), 0 2px 4px rgb(0 0 0 / 0.18);
+  --shadow-accent:
+    0 0 0 1px color-mix(in oklch, var(--color-accent-token) 35%, transparent),
+    0 22px 50px -22px color-mix(in oklch, var(--color-accent-token) 50%, transparent);
+  --shadow-accent-2:
+    0 0 0 1px color-mix(in oklch, var(--color-accent-2-token) 35%, transparent),
+    0 22px 50px -22px color-mix(in oklch, var(--color-accent-2-token) 50%, transparent);
+
+  /* Diagonal hazard stripe — a decorative divider/accent fill. */
+  --stripe: repeating-linear-gradient(
+    -8deg,
+    color-mix(in oklch, var(--color-accent-token) 70%, black 15%) 0 12px,
+    color-mix(in oklch, var(--color-accent-token) 90%, white 8%) 12px 24px
+  );
+}
+
+/* ─────────────────────────── Base layer ─────────────────────────── */
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Kill accidental horizontal pan on mobile without breaking sticky /
+   * scroll-lock (clip, not hidden; body only, never html). */
+  @media (max-width: 1023px) {
+    body {
+      overflow-x: clip;
+    }
+  }
+
+  body {
+    background: var(--color-bg);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    min-height: 100dvh;
+  }
+
+  /* SIGNATURE: a whisper of film grain over the entire app. This single
+   * detail is the biggest antidote to the flat "AI-generated" look — it
+   * gives every surface a printed, physical texture. Keep opacity ~0.05. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/></svg>");
+    opacity: 0.05;
+    mix-blend-mode: overlay;
+    z-index: 1;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--color-accent) 70%, transparent);
+    color: var(--color-foreground);
+  }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border-strong);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* Tailwind v4 dropped the default pointer cursor on <button>. Restore it
+   * for everything interactive — small thing, but the UI feels dead without. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  input[type="submit"]:not(:disabled),
+  input[type="reset"]:not(:disabled),
+  input[type="button"]:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  label[for]:not([data-disabled="true"]),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  button:disabled,
+  [role="button"][aria-disabled="true"],
+  input:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* ─────────────────────────── Utility library ───────────────────────────
+ * The reusable "signature" primitives: type roles, texture backgrounds,
+ * accent glows, and the motion vocabulary. All skin-agnostic. */
+@layer utilities {
+  /* — Type roles ————————————————————————————————————————————————
+   * display: condensed, heavy, uppercase, tight leading — for big numbers,
+   *   scoreboards, hero titles. editorial: a relaxed reading body with a
+   *   strong <strong>. mono: wide-tracked uppercase LABELS (the "eyebrow"). */
+  .font-display {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-stretch: condensed;
+    letter-spacing: -0.01em;
+    line-height: 0.92;
+    text-transform: uppercase;
+  }
+  .font-editorial {
+    font-family: var(--font-editorial);
+    font-weight: 400;
+    letter-spacing: -0.011em;
+    line-height: 1.55;
+  }
+  .font-mono {
+    font-family: var(--font-mono);
+    font-feature-settings: "tnum";
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* — Texture backgrounds (the "not flat" layer) ————————————————— */
+  /* Fine ruled grid, like a stat sheet / pitch lines. */
+  .dot-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in oklch, var(--color-accent-2) 22%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklch, var(--color-accent-2) 18%, transparent) 1px, transparent 1px);
+    background-size: 36px 36px;
+  }
+  /* Radial stage lighting from two corners — for heroes / empty backdrops. */
+  .spotlight {
+    background:
+      radial-gradient(ellipse 60% 80% at 30% 20%, color-mix(in oklch, var(--color-accent) 22%, transparent), transparent 60%),
+      radial-gradient(ellipse 80% 60% at 80% 100%, color-mix(in oklch, var(--color-accent-2) 22%, transparent), transparent 60%);
+  }
+  /* Halftone dots — retro-print shading. */
+  .halftone {
+    background-image: radial-gradient(color-mix(in oklch, var(--color-foreground) 35%, transparent) 1px, transparent 1px);
+    background-size: 6px 6px;
+  }
+  .stripe { background: var(--stripe); }
+
+  /* — Accent glows (text-shadow) — use sparingly, on live/hero numbers ——— */
+  .glow-accent {
+    text-shadow:
+      0 0 1px color-mix(in oklch, var(--color-accent) 60%, transparent),
+      0 0 24px color-mix(in oklch, var(--color-accent) 30%, transparent);
+  }
+  .glow-cat {
+    text-shadow:
+      0 0 1px color-mix(in oklch, currentColor 60%, transparent),
+      0 0 24px color-mix(in oklch, currentColor 30%, transparent);
+  }
+
+  /* Live pulse — an attention halo for "happening now" cards. */
+  @keyframes live-pulse {
+    0%, 100% {
+      box-shadow:
+        0 0 0 1px color-mix(in oklch, var(--color-accent) 35%, transparent),
+        0 18px 44px -24px color-mix(in oklch, var(--color-accent) 45%, transparent);
+    }
+    50% {
+      box-shadow:
+        0 0 0 1px color-mix(in oklch, var(--color-accent) 60%, transparent),
+        0 26px 64px -22px color-mix(in oklch, var(--color-accent) 70%, transparent);
+    }
+  }
+  .live-glow { animation: live-pulse 2.6s ease-in-out infinite; }
+
+  /* Trading-card clipped corner. */
+  .cut-corner {
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+
+  /* Horizontal slider: invisible scrollbar on touch, a discreet accent bar on
+   * desktop so it's clear there's more to the right. */
+  .scroll-x-only-on-pc {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scroll-x-only-on-pc::-webkit-scrollbar { display: none; }
+  @media (min-width: 1024px) {
+    .scroll-x-only-on-pc { scrollbar-width: thin; scrollbar-color: var(--color-accent) transparent; }
+    .scroll-x-only-on-pc::-webkit-scrollbar { display: block; height: 8px; }
+    .scroll-x-only-on-pc::-webkit-scrollbar-track { background: transparent; }
+    .scroll-x-only-on-pc::-webkit-scrollbar-thumb {
+      background-color: color-mix(in oklch, var(--color-accent) 55%, transparent);
+      border-radius: 999px;
+    }
+    .scroll-x-only-on-pc::-webkit-scrollbar-thumb:hover { background-color: var(--color-accent); }
+  }
+
+  /* — Motion vocabulary ————————————————————————————————————————
+   * ONE easing everywhere: cubic-bezier(0.2, 0.8, 0.2, 1). Everything is
+   * transform/opacity/filter only (GPU). Every animation has a
+   * prefers-reduced-motion escape hatch. */
+
+  /* Marquee ticker. */
+  @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  .marquee { animation: marquee 32s linear infinite; }
+  .marquee-fast { animation: marquee 18s linear infinite; }
+
+  /* Entrance on mount. */
+  @keyframes rise { 0% { opacity: 0; transform: translateY(12px); } 100% { opacity: 1; transform: translateY(0); } }
+  .rise-in { animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+  /* Scroll reveal — pair with an IntersectionObserver that toggles .is-visible.
+   * Stagger children with inline transition-delay. See ../components/Reveal.tsx. */
+  .reveal {
+    opacity: 0;
+    transition:
+      opacity 0.7s cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+    will-change: opacity, transform;
+  }
+  .reveal-up { transform: translateY(26px); }
+  .reveal-down { transform: translateY(-26px); }
+  .reveal-left { transform: translateX(-30px); }
+  .reveal-right { transform: translateX(30px); }
+  .reveal-scale { transform: scale(0.95); }
+  .reveal-fade { transform: none; }
+  .reveal.is-visible { opacity: 1; transform: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .marquee, .marquee-fast, .rise-in, .live-glow { animation: none; }
+    .live-glow { box-shadow: var(--shadow-accent); }
+    .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+  }
+}

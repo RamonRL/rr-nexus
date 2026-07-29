@@ -76,8 +76,18 @@ export default async function FinanzasPage() {
               <StatNumber
                 value={euros(finance.snapshot.invested)}
                 label="Cartera"
-                sub={`${finance.snapshot.returnPct >= 0 ? "+" : ""}${finance.snapshot.returnPct.toFixed(1)}% de rentabilidad`}
-                tone={finance.snapshot.returnPct >= 0 ? "success" : "danger"}
+                sub={
+                  finance.snapshot.returnPct == null
+                    ? "Sin aportaciones registradas"
+                    : `${finance.snapshot.returnPct >= 0 ? "+" : ""}${finance.snapshot.returnPct.toFixed(1)} % sobre ${euros(finance.snapshot.contributed)} aportados`
+                }
+                tone={
+                  finance.snapshot.returnPct == null
+                    ? "foreground"
+                    : finance.snapshot.returnPct >= 0
+                      ? "success"
+                      : "danger"
+                }
               />
             </div>
           </section>
@@ -142,6 +152,69 @@ export default async function FinanzasPage() {
             </section>
           </div>
 
+          {finance.snapshot.assets.length > 0 ? (
+            <section className="flex flex-col gap-4">
+              <Eyebrow>Posiciones · {finance.snapshot.assets.length}</Eyebrow>
+              <div className="scroll-x-only-on-pc overflow-x-auto rounded-lg border border-border bg-surface">
+                <table className="w-full min-w-[38rem]">
+                  <thead>
+                    <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
+                      <th className="px-4 py-2 text-left font-normal">Activo</th>
+                      <th className="w-24 px-2 py-2 text-right font-normal">Precio</th>
+                      <th className="w-28 px-2 py-2 text-right font-normal">Aportado</th>
+                      <th className="w-28 px-2 py-2 text-right font-normal">Valor</th>
+                      <th className="w-28 px-4 py-2 text-right font-normal">Plusvalía</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {finance.snapshot.assets.map((asset) => (
+                      <tr key={asset.name}>
+                        <td className="px-4 py-2.5">
+                          <span className="block max-w-[18rem] truncate text-sm text-foreground">
+                            {asset.name}
+                          </span>
+                          {asset.type ? (
+                            <span className="font-mono text-[0.52rem] uppercase tracking-[0.2em] text-muted-foreground/70">
+                              {asset.type}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="tabular px-2 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                          {asset.latestPrice == null
+                            ? "—"
+                            : euros(asset.latestPrice)}
+                        </td>
+                        <td className="tabular px-2 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                          {euros(asset.contributed)}
+                        </td>
+                        <td className="tabular px-2 py-2.5 text-right font-display text-lg leading-none">
+                          {euros(asset.marketValue)}
+                        </td>
+                        <td
+                          className={cn(
+                            "tabular px-4 py-2.5 text-right font-mono text-xs",
+                            asset.pnl > 0 && "text-success",
+                            asset.pnl < 0 && "text-danger",
+                            asset.pnl === 0 && "text-muted-foreground",
+                          )}
+                        >
+                          {asset.pnl >= 0 ? "+" : ""}
+                          {euros(asset.pnl)}
+                          {asset.pnlPct != null ? (
+                            <span className="block text-[0.6rem] text-muted-foreground/70">
+                              {asset.pnlPct >= 0 ? "+" : ""}
+                              {asset.pnlPct.toFixed(1)} %
+                            </span>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
           <section className="halftone relative overflow-hidden rounded-lg border border-dashed border-border p-6">
             <div className="relative">
               <Eyebrow tone="accent">De dónde salen estos números</Eyebrow>
@@ -151,6 +224,13 @@ export default async function FinanzasPage() {
                 consultada desde el servidor y con caché de cinco minutos. Aquí no
                 se edita nada: para dar de alta un movimiento o una inversión, se
                 abre rr-finance.
+              </p>
+              <p className="mt-3 max-w-2xl font-editorial text-sm text-muted-foreground">
+                La cartera se valora a partir de las aportaciones mensuales y del
+                último precio conocido de cada activo — la misma fuente y el mismo
+                cálculo que usa el panel de rr-finance, no su endpoint{" "}
+                <code className="font-mono text-xs">/investments/summary</code>,
+                que tiene la tabla incompleta y los precios congelados.
               </p>
             </div>
           </section>

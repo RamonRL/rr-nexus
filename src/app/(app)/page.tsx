@@ -289,7 +289,7 @@ function financeStats(
     {
       label: "Cartera",
       value: euros(s.invested),
-      tone: s.returnPct >= 0 ? "up" : "down",
+      tone: s.returnPct == null ? undefined : s.returnPct >= 0 ? "up" : "down",
     },
     {
       label: "Este mes",

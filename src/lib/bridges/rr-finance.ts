@@ -1,5 +1,12 @@
 import "server-only";
 import {
+  computePortfolio,
+  type DcaContribution,
+  EMPTY_PORTFOLIO,
+  type EvolutionData,
+  type PortfolioAsset,
+} from "./portfolio";
+import {
   BRIDGE_REVALIDATE_SECONDS,
   type BridgeResult,
   COLD_START_TIMEOUT_MS,
@@ -37,28 +44,31 @@ type MonthSummary = {
   balance: number;
 };
 
-type InvestmentsSummary = {
-  total_invested: number;
-  current_value: number;
-  total_pnl: number;
-  return_pct: number;
-  count: number;
-};
+/**
+ * Claves del key-value store de rr-finance donde vive su cartera de verdad.
+ * Están hardcodeadas en su frontend con estos mismos nombres.
+ */
+const DCA_KEY = "rr-finance-dca-contributions";
+const EVOLUTION_KEY = "rr-finance-evolution-data";
 
 export type FinanceSnapshot = {
-  /** Suma de los saldos de todas las cuentas. */
+  /** Suma de los saldos de todas las cuentas bancarias. */
   liquid: number;
-  /** Valor actual de la cartera. */
+  /** Valor de mercado de la cartera. */
   invested: number;
-  /** Líquido + cartera. */
+  /** Total aportado a la cartera, para poder mostrar la plusvalía. */
+  contributed: number;
+  /** Líquido + cartera. Es el "Total" que muestra rr-finance. */
   netWorth: number;
   /** Ingresos menos gastos del mes en curso. */
   monthBalance: number;
   monthIncome: number;
   monthExpenses: number;
-  /** Rentabilidad de la cartera en porcentaje. */
-  returnPct: number;
+  /** Rentabilidad de la cartera en porcentaje, o null si no se ha aportado nada. */
+  returnPct: number | null;
   accounts: { name: string; balance: number }[];
+  /** Posiciones, de mayor a menor valor. */
+  assets: PortfolioAsset[];
 };
 
 export type FinanceResult = BridgeResult<{ snapshot: FinanceSnapshot }>;
@@ -122,6 +132,24 @@ async function authedGet<T>(
   throw new HttpError(`${path} sigue devolviendo 401 tras renovar el token`);
 }
 
+/**
+ * Lee una clave del key-value store. Un 404 significa "esa clave no existe
+ * todavía", que es un estado legítimo (una cuenta nueva sin cartera), no un
+ * fallo: se devuelve null y la cartera queda vacía en vez de tumbar el puente.
+ */
+async function readStore<T>(
+  cfg: NonNullable<ReturnType<typeof config>>,
+  key: string,
+): Promise<T | null> {
+  try {
+    const body = await authedGet<{ value: T }>(cfg, `/store/${key}`);
+    return body.value ?? null;
+  } catch (err) {
+    if (err instanceof HttpError && err.message.includes("404")) return null;
+    throw err;
+  }
+}
+
 export async function fetchFinanceSnapshot(): Promise<FinanceResult> {
   const cfg = config();
   if (!cfg) return { ok: false, reason: "not_configured" };
@@ -137,29 +165,39 @@ export async function fetchFinanceSnapshot(): Promise<FinanceResult> {
   const month = madrid.find((p) => p.type === "month")?.value ?? "";
 
   try {
-    const [accounts, month_, investments] = await Promise.all([
+    const [accounts, month_, contributions, evolution] = await Promise.all([
       authedGet<Account[]>(cfg, "/balances"),
       authedGet<MonthSummary>(cfg, `/summary?year=${year}&month=${month}`),
-      authedGet<InvestmentsSummary>(cfg, "/investments/summary"),
+      readStore<DcaContribution[]>(cfg, DCA_KEY),
+      readStore<EvolutionData>(cfg, EVOLUTION_KEY),
     ]);
 
-    // El patrimonio líquido se calcula sumando los saldos por cuenta, no con el
+    // El patrimonio líquido se suma de los saldos por cuenta, no del
     // `account_balance` de /summary: ese campo solo es correcto cuando se pide
-    // para una cuenta concreta (sin account_id ignora los saldos iniciales).
+    // para una cuenta concreta (sin account_id arranca de un saldo inicial de 0 e
+    // ignora las transferencias, y se desvía más de mil euros).
     const liquid = accounts.reduce((sum, a) => sum + a.balance, 0);
-    const invested = investments.current_value;
+
+    // La cartera NO sale de /investments/summary: ver el comentario largo en
+    // portfolio.ts. Esa tabla está incompleta y con los precios congelados.
+    const portfolio =
+      contributions && contributions.length > 0
+        ? computePortfolio(contributions, evolution ?? {})
+        : EMPTY_PORTFOLIO;
 
     return {
       ok: true,
       snapshot: {
         liquid,
-        invested,
-        netWorth: liquid + invested,
+        invested: portfolio.marketValue,
+        contributed: portfolio.contributed,
+        netWorth: liquid + portfolio.marketValue,
         monthBalance: month_.balance,
         monthIncome: month_.income,
         monthExpenses: month_.expenses,
-        returnPct: investments.return_pct,
+        returnPct: portfolio.returnPct,
         accounts: accounts.map((a) => ({ name: a.name, balance: a.balance })),
+        assets: portfolio.assets,
       },
     };
   } catch (err) {

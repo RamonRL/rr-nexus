@@ -281,18 +281,26 @@ function financeStats(
 ): BridgeStat[] {
   if (!finance.ok) return [];
   const s = finance.snapshot;
+  // La tira es ancha y las cuatro cifras caben enteras; solo la fila del
+  // marcador (w-24) necesita la notación compacta.
   return [
-    { label: "Patrimonio", value: euros(s.netWorth, true) },
-    { label: "Líquido", value: euros(s.liquid, true) },
+    { label: "Patrimonio", value: euros(s.netWorth) },
+    { label: "Líquido", value: euros(s.liquid) },
     {
       label: "Cartera",
-      value: euros(s.invested, true),
+      value: euros(s.invested),
       tone: s.returnPct >= 0 ? "up" : "down",
     },
     {
       label: "Este mes",
-      value: euros(s.monthBalance, true),
-      tone: s.monthBalance >= 0 ? "up" : "down",
+      value: euros(s.monthBalance),
+      // Sin movimientos no hay nada que colorear de verde.
+      tone:
+        s.monthIncome === 0 && s.monthExpenses === 0
+          ? undefined
+          : s.monthBalance >= 0
+            ? "up"
+            : "down",
     },
   ];
 }

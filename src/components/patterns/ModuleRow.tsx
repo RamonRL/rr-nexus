@@ -64,7 +64,8 @@ export function ModuleRow({
 
       <span
         className={cn(
-          "tabular w-16 shrink-0 text-right font-display text-lg leading-none",
+          // w-24: la notación compacta de euros ("38,6 mil €") no cabe en w-16.
+          "tabular w-24 shrink-0 text-right font-display text-lg leading-none",
           dim ? "text-muted-foreground/50" : "text-foreground",
         )}
       >

@@ -58,21 +58,23 @@ export default async function FinanzasPage() {
         <>
           <section className="spotlight relative isolate overflow-hidden rounded-lg border border-border px-6 py-8 sm:px-8">
             <div className="halftone pointer-events-none absolute inset-0 -z-10 opacity-[0.04]" />
+            {/* Cifras completas, no compactas: aquí hay sitio y es el patrimonio
+                de verdad — "38,6 mil €" es peor que "38.572 €" cuando cabe. */}
             <div className="flex flex-wrap items-end gap-x-14 gap-y-8">
               <StatNumber
-                value={euros(finance.snapshot.netWorth, true)}
+                value={euros(finance.snapshot.netWorth)}
                 label="Patrimonio"
                 sub="Líquido más cartera"
                 tone="accent"
                 glow
               />
               <StatNumber
-                value={euros(finance.snapshot.liquid, true)}
+                value={euros(finance.snapshot.liquid)}
                 label="Líquido"
                 sub={`${finance.snapshot.accounts.length} cuentas`}
               />
               <StatNumber
-                value={euros(finance.snapshot.invested, true)}
+                value={euros(finance.snapshot.invested)}
                 label="Cartera"
                 sub={`${finance.snapshot.returnPct >= 0 ? "+" : ""}${finance.snapshot.returnPct.toFixed(1)}% de rentabilidad`}
                 tone={finance.snapshot.returnPct >= 0 ? "success" : "danger"}
@@ -112,24 +114,27 @@ export default async function FinanzasPage() {
               <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
                 <div className="flex flex-wrap gap-x-12 gap-y-6">
                   <StatNumber
-                    value={euros(finance.snapshot.monthIncome, true)}
+                    value={euros(finance.snapshot.monthIncome)}
                     label="Ingresos"
                     tone="success"
                   />
                   <StatNumber
-                    value={euros(finance.snapshot.monthExpenses, true)}
+                    value={euros(finance.snapshot.monthExpenses)}
                     label="Gastos"
                     tone="danger"
                   />
                 </div>
                 <hr className="neon-rule-short" />
                 <StatNumber
-                  value={euros(finance.snapshot.monthBalance, true)}
+                  value={euros(finance.snapshot.monthBalance)}
                   label="Balance"
                   sub={
-                    finance.snapshot.monthBalance >= 0
-                      ? "Se ha ahorrado"
-                      : "Se ha gastado más de lo que ha entrado"
+                    finance.snapshot.monthIncome === 0 &&
+                    finance.snapshot.monthExpenses === 0
+                      ? "Sin movimientos registrados este mes"
+                      : finance.snapshot.monthBalance >= 0
+                        ? "Se ha ahorrado"
+                        : "Se ha gastado más de lo que ha entrado"
                   }
                   tone={finance.snapshot.monthBalance >= 0 ? "success" : "danger"}
                 />

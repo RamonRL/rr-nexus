@@ -1,0 +1,397 @@
+import { describe, expect, it } from "vitest";
+import {
+  ACTIVITY,
+  clauseTargets,
+  fantasyEuros,
+  formatCountdown,
+  type LedgerEvent,
+  type ManagerSeed,
+  maxBid,
+  moneyMoved,
+  pointsPerMillion,
+  priceDelta,
+  replayLedger,
+  totalEarned,
+  totalSpent,
+} from "./fantasy";
+
+const MANAGERS: ManagerSeed[] = [
+  { teamId: "1", managerName: "Ramon", initialBudget: 100_000_000 },
+  { teamId: "2", managerName: "Rival", initialBudget: 100_000_000 },
+  { teamId: "3", managerName: "Tercero", initialBudget: 100_000_000 },
+];
+
+function ev(partial: Partial<LedgerEvent> & { eventKey: string }): LedgerEvent {
+  return {
+    at: 1_000,
+    activityTypeId: ACTIVITY.COMPRA,
+    fromTeamId: null,
+    toTeamId: null,
+    playerId: "p1",
+    amount: null,
+    ...partial,
+  };
+}
+
+/** Atajo para leer la fila de un mánager por su equipo. */
+function of(result: ReturnType<typeof replayLedger>, teamId: string) {
+  const row = result.managers.find((m) => m.teamId === teamId);
+  if (!row) throw new Error(`sin fila para el equipo ${teamId}`);
+  return row;
+}
+
+describe("replayLedger", () => {
+  it("sin eventos deja a todos con su presupuesto intacto", () => {
+    const r = replayLedger([], MANAGERS);
+    expect(r.managers).toHaveLength(3);
+    for (const m of r.managers) {
+      expect(m.cash).toBe(100_000_000);
+      expect(m.operations).toBe(0);
+      expect(m.history).toEqual([]);
+    }
+  });
+
+  it("una compra al mercado solo resta al comprador", () => {
+    const r = replayLedger(
+      [
+        ev({
+          eventKey: "a:0",
+          activityTypeId: ACTIVITY.COMPRA,
+          toTeamId: "1",
+          amount: 10_000_000,
+        }),
+      ],
+      MANAGERS,
+    );
+
+    expect(of(r, "1").cash).toBe(90_000_000);
+    expect(of(r, "1").spent.mercado).toBe(10_000_000);
+    expect(of(r, "1").operations).toBe(1);
+    // Nadie más se entera: el mercado no es un mánager.
+    expect(of(r, "2").cash).toBe(100_000_000);
+    expect(of(r, "3").cash).toBe(100_000_000);
+  });
+
+  it("una venta al mercado no tiene contraparte que pague", () => {
+    const r = replayLedger(
+      [
+        ev({
+          eventKey: "b:0",
+          activityTypeId: ACTIVITY.VENTA,
+          fromTeamId: "2",
+          toTeamId: null,
+          amount: 7_500_000,
+        }),
+      ],
+      MANAGERS,
+    );
+
+    expect(of(r, "2").cash).toBe(107_500_000);
+    expect(of(r, "2").earned.mercado).toBe(7_500_000);
+    expect(of(r, "1").cash).toBe(100_000_000);
+    expect(of(r, "3").cash).toBe(100_000_000);
+  });
+
+  it("un clausulazo mueve el dinero en los dos sentidos y en el correcto", () => {
+    const r = replayLedger(
+      [
+        ev({
+          eventKey: "c:0",
+          activityTypeId: ACTIVITY.CLAUSULA,
+          // El 2 suelta al jugador y cobra; el 1 se lo lleva y paga.
+          fromTeamId: "2",
+          toTeamId: "1",
+          amount: 30_000_000,
+        }),
+      ],
+      MANAGERS,
+    );
+
+    expect(of(r, "1").cash).toBe(70_000_000);
+    expect(of(r, "1").spent.clausula).toBe(30_000_000);
+    expect(of(r, "2").cash).toBe(130_000_000);
+    expect(of(r, "2").earned.clausula).toBe(30_000_000);
+
+    // La liga es un juego de suma cero salvo por los premios.
+    const total = r.managers.reduce((s, m) => s + m.cash, 0);
+    expect(total).toBe(300_000_000);
+  });
+
+  it("el premio por jornada suma pero no cuenta como operación", () => {
+    const r = replayLedger(
+      [
+        ev({
+          eventKey: "d:0",
+          activityTypeId: ACTIVITY.PREMIO,
+          fromTeamId: null,
+          toTeamId: "3",
+          playerId: null,
+          amount: 1_200_000,
+        }),
+      ],
+      MANAGERS,
+    );
+
+    expect(of(r, "3").cash).toBe(101_200_000);
+    expect(of(r, "3").earned.premio).toBe(1_200_000);
+    expect(of(r, "3").spent.premio).toBe(0);
+    expect(of(r, "3").operations).toBe(0);
+  });
+
+  it("los tipos sin dinero se ignoran sin romper nada", () => {
+    const r = replayLedger(
+      [
+        ev({ eventKey: "e:0", activityTypeId: ACTIVITY.BLINDAJE, toTeamId: "1" }),
+        ev({ eventKey: "e:1", activityTypeId: ACTIVITY.ALINEACION, toTeamId: "1" }),
+        ev({ eventKey: "e:2", activityTypeId: ACTIVITY.ALTA, toTeamId: "1" }),
+      ],
+      MANAGERS,
+    );
+
+    expect(of(r, "1").cash).toBe(100_000_000);
+    expect(of(r, "1").operations).toBe(0);
+    // Son tipos conocidos: no deben acabar en la lista de desconocidos.
+    expect(r.unknownTypes).toEqual([]);
+  });
+
+  it("un tipo desconocido no descuadra la caja pero se reporta", () => {
+    const r = replayLedger(
+      [
+        ev({
+          eventKey: "f:0",
+          activityTypeId: 99,
+          fromTeamId: "2",
+          toTeamId: "1",
+          amount: 5_000_000,
+        }),
+        ev({
+          eventKey: "f:1",
+          activityTypeId: ACTIVITY.COMPRA,
+          toTeamId: "1",
+          amount: 1_000_000,
+        }),
+      ],
+      MANAGERS,
+    );
+
+    // El evento raro no mueve un euro: preferimos quedarnos cortos a inventar.
+    expect(of(r, "1").cash).toBe(99_000_000);
+    expect(of(r, "2").cash).toBe(100_000_000);
+    expect(r.unknownTypes).toEqual([99]);
+  });
+
+  it("un importe nulo o cero no genera movimiento", () => {
+    const r = replayLedger(
+      [
+        ev({ eventKey: "g:0", toTeamId: "1", amount: null }),
+        ev({ eventKey: "g:1", toTeamId: "1", amount: 0 }),
+      ],
+      MANAGERS,
+    );
+
+    expect(of(r, "1").cash).toBe(100_000_000);
+    expect(of(r, "1").history).toEqual([]);
+  });
+
+  it("un equipo que no está en la liga no crea filas fantasma", () => {
+    const r = replayLedger(
+      [
+        ev({
+          eventKey: "h:0",
+          activityTypeId: ACTIVITY.FICHAJE,
+          fromTeamId: "99",
+          toTeamId: "1",
+          amount: 4_000_000,
+        }),
+      ],
+      MANAGERS,
+    );
+
+    expect(r.managers).toHaveLength(3);
+    expect(of(r, "1").cash).toBe(96_000_000);
+  });
+
+  it("el histórico sigue el orden cronológico aunque lleguen desordenados", () => {
+    const r = replayLedger(
+      [
+        ev({ eventKey: "z:0", at: 300, toTeamId: "1", amount: 3_000_000 }),
+        ev({ eventKey: "y:0", at: 100, toTeamId: "1", amount: 1_000_000 }),
+        ev({ eventKey: "x:0", at: 200, toTeamId: "1", amount: 2_000_000 }),
+      ],
+      MANAGERS,
+    );
+
+    expect(of(r, "1").history).toEqual([
+      { at: 100, balance: 99_000_000 },
+      { at: 200, balance: 97_000_000 },
+      { at: 300, balance: 94_000_000 },
+    ]);
+  });
+
+  it("dos eventos del mismo segundo se ordenan de forma estable", () => {
+    const build = (keys: string[]) =>
+      replayLedger(
+        keys.map((k, i) =>
+          ev({ eventKey: k, at: 500, toTeamId: "1", amount: (i + 1) * 1_000_000 }),
+        ),
+        MANAGERS,
+      );
+
+    // Mismo conjunto, distinto orden de entrada: mismo resultado.
+    const a = build(["m:0", "m:1"]);
+    const b = build(["m:1", "m:0"]).managers;
+    expect(of(a, "1").cash).toBe(of({ managers: b, unknownTypes: [] }, "1").cash);
+  });
+
+  it("el patrimonio suma la plantilla y ordena por él", () => {
+    const r = replayLedger([], MANAGERS, { "2": 50_000_000, "1": 10_000_000 });
+
+    expect(of(r, "2").netWorth).toBe(150_000_000);
+    expect(of(r, "2").roiPct).toBeCloseTo(50);
+    expect(of(r, "3").teamValue).toBe(0);
+    // El primero de la lista es el de mayor patrimonio.
+    expect(r.managers[0].teamId).toBe("2");
+  });
+});
+
+describe("agregados de la tabla", () => {
+  const r = replayLedger(
+    [
+      ev({ eventKey: "k:0", activityTypeId: ACTIVITY.COMPRA, toTeamId: "1", amount: 10_000_000 }),
+      ev({
+        eventKey: "k:1",
+        activityTypeId: ACTIVITY.CLAUSULA,
+        fromTeamId: "1",
+        toTeamId: "2",
+        amount: 20_000_000,
+      }),
+      ev({
+        eventKey: "k:2",
+        activityTypeId: ACTIVITY.PREMIO,
+        toTeamId: "1",
+        amount: 500_000,
+      }),
+    ],
+    MANAGERS,
+    { "1": 40_000_000 },
+  );
+
+  it("suma gastos e ingresos por sus cubos", () => {
+    expect(totalSpent(of(r, "1"))).toBe(10_000_000);
+    expect(totalEarned(of(r, "1"))).toBe(20_500_000);
+  });
+
+  it("la puja máxima añade una parte de la plantilla a la caja", () => {
+    const m = of(r, "1");
+    expect(maxBid(m)).toBe(m.cash + 10_000_000);
+    expect(maxBid(m, 0)).toBe(m.cash);
+  });
+
+  it("el dinero movido no cuenta los premios", () => {
+    // 10 M del 1 comprando + 20 M del 2 clausulando.
+    expect(moneyMoved(r.managers)).toBe(30_000_000);
+  });
+});
+
+describe("clauseTargets", () => {
+  const NOW = 1_000_000;
+  const squad = [
+    { playerId: "a", teamId: "2", buyoutClause: 30_000_000, buyoutClauseLockedUntil: NOW + 86_400 },
+    { playerId: "b", teamId: "2", buyoutClause: 10_000_000, buyoutClauseLockedUntil: null },
+    { playerId: "c", teamId: "3", buyoutClause: 5_000_000, buyoutClauseLockedUntil: NOW - 10 },
+    { playerId: "d", teamId: "1", buyoutClause: 90_000_000, buyoutClauseLockedUntil: null },
+    { playerId: "e", teamId: "3", buyoutClause: null, buyoutClauseLockedUntil: null },
+  ];
+
+  it("excluye la plantilla propia y a quien no tiene cláusula", () => {
+    const out = clauseTargets(squad, { nowSec: NOW, excludeTeamId: "1" });
+    expect(out.map((t) => t.playerId)).toEqual(["c", "b", "a"]);
+  });
+
+  it("una cláusula ya vencida cuenta como abierta", () => {
+    const [first] = clauseTargets(squad, { nowSec: NOW, excludeTeamId: "1" });
+    expect(first.playerId).toBe("c");
+    expect(first.unlocked).toBe(true);
+    expect(first.secondsToUnlock).toBe(0);
+  });
+
+  it("las bloqueadas van después y con su cuenta atrás", () => {
+    const out = clauseTargets(squad, { nowSec: NOW, excludeTeamId: "1" });
+    const a = out.find((t) => t.playerId === "a")!;
+    expect(a.unlocked).toBe(false);
+    expect(a.secondsToUnlock).toBe(86_400);
+  });
+
+  it("marca lo que el presupuesto no alcanza", () => {
+    const out = clauseTargets(squad, {
+      nowSec: NOW,
+      excludeTeamId: "1",
+      budget: 12_000_000,
+    });
+    expect(out.find((t) => t.playerId === "b")!.affordable).toBe(true);
+    expect(out.find((t) => t.playerId === "a")!.affordable).toBe(false);
+  });
+
+  it("sin presupuesto no descarta a nadie", () => {
+    const out = clauseTargets(squad, { nowSec: NOW });
+    expect(out.every((t) => t.affordable)).toBe(true);
+  });
+});
+
+describe("precios", () => {
+  const series = [
+    { date: "2026-08-01", marketValue: 10_000_000 },
+    { date: "2026-08-02", marketValue: 11_000_000 },
+    { date: "2026-08-03", marketValue: 12_000_000 },
+  ];
+
+  it("compara con el día anterior por defecto", () => {
+    expect(priceDelta(series)).toEqual({
+      abs: 1_000_000,
+      pct: (1_000_000 / 11_000_000) * 100,
+    });
+  });
+
+  it("admite ventanas más largas", () => {
+    const d = priceDelta(series, 2);
+    expect(d.abs).toBe(2_000_000);
+    expect(d.pct).toBeCloseTo(20);
+  });
+
+  it("una ventana mayor que la serie se queda en el punto más antiguo", () => {
+    expect(priceDelta(series, 99).abs).toBe(2_000_000);
+  });
+
+  it("con menos de dos puntos devuelve cero, nunca NaN", () => {
+    expect(priceDelta([])).toEqual({ abs: 0, pct: 0 });
+    expect(priceDelta([series[0]])).toEqual({ abs: 0, pct: 0 });
+  });
+
+  it("ordena la serie aunque llegue desordenada", () => {
+    const revuelta = [series[2], series[0], series[1]];
+    expect(priceDelta(revuelta).abs).toBe(1_000_000);
+  });
+
+  it("puntos por millón", () => {
+    expect(pointsPerMillion(60, 20_000_000)).toBe(3);
+    expect(pointsPerMillion(25, 5_000_000)).toBe(5);
+    expect(pointsPerMillion(10, 0)).toBe(0);
+  });
+});
+
+describe("formato", () => {
+  it("abrevia los millones", () => {
+    expect(fantasyEuros(12_300_000)).toBe("12,3 M");
+    expect(fantasyEuros(-4_000_000)).toBe("-4 M");
+    expect(fantasyEuros(250_000)).toBe("250 k");
+    expect(fantasyEuros(0)).toBe("0");
+  });
+
+  it("la cuenta atrás usa la unidad que toca", () => {
+    expect(formatCountdown(0)).toBe("abierta");
+    expect(formatCountdown(-5)).toBe("abierta");
+    expect(formatCountdown(90)).toBe("1 min");
+    expect(formatCountdown(7_200)).toBe("2 h");
+    expect(formatCountdown(172_800)).toBe("2 d");
+  });
+});

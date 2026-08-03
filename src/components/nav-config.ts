@@ -11,6 +11,7 @@ import {
   Repeat,
   Salad,
   Settings2,
+  Shirt,
   Target,
   Wallet,
   type LucideIcon,
@@ -181,6 +182,16 @@ export const navGroups: NavGroup[] = [
         blurb:
           "Tickets, bloqueos y plan de carrera. Vive en rr-coworker, que todavía es solo local: por eso desde aquí solo hay enlace y no datos.",
         external: "rr-coworker",
+      },
+      {
+        href: "/fantasy",
+        label: "Fantasy",
+        icon: Shirt,
+        colorVar: "--module-fantasy",
+        status: "en-curso",
+        eyebrow: "La liga",
+        blurb:
+          "La contabilidad de la liga de LaLiga Fantasy: quién tiene cuánto, qué se ha gastado en cada fichaje y qué cláusulas rivales están a punto de caer. La app oficial no recuerda nada de eso; aquí se archiva día a día.",
       },
     ],
   },

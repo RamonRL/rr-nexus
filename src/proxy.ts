@@ -28,10 +28,16 @@ export async function proxy(req: NextRequest) {
 export const config = {
   /**
    * Todo menos: la propia pantalla de login, los endpoints públicos con token,
-   * los estáticos de Next, el manifest de la PWA (el navegador lo pide sin
-   * sesión al evaluar la instalabilidad) y cualquier imagen.
+   * las tareas programadas, los estáticos de Next, el manifest de la PWA (el
+   * navegador lo pide sin sesión al evaluar la instalabilidad) y cualquier
+   * imagen.
+   *
+   * `api/cron` queda fuera porque Vercel Cron llama por HTTP sin cookie de
+   * sesión: redirigirlo al login convertiría la tarea en un 307 silencioso que
+   * parece funcionar y no captura nada. Esas rutas se protegen ellas mismas con
+   * `CRON_SECRET`, y sin secreto configurado responden 401.
    */
   matcher: [
-    "/((?!login|api/public|_next/static|_next/image|manifest.webmanifest|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!login|api/public|api/cron|_next/static|_next/image|manifest.webmanifest|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

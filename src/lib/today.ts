@@ -40,3 +40,15 @@ const LONG_DATE = new Intl.DateTimeFormat("es-ES", {
 export function longDate(now: Date = new Date()): string {
   return LONG_DATE.format(now);
 }
+
+/**
+ * Días naturales que faltan hasta una fecha; negativo si ya pasó.
+ *
+ * Vive aquí y no en el componente que la usa porque leer el reloj es impuro, y
+ * las reglas de React lo prohíben dentro de un render — con razón: un valor que
+ * cambia solo hace que dos renders del mismo estado no coincidan.
+ */
+export function daysUntil(target: Date | string, now: Date = new Date()): number {
+  const when = typeof target === "string" ? new Date(target) : target;
+  return Math.ceil((when.getTime() - now.getTime()) / 86_400_000);
+}

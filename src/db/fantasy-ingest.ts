@@ -1,0 +1,625 @@
+import "server-only";
+import { inArray, sql } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  activityLog,
+  fantasyActivity,
+  fantasyManagers,
+  fantasyMarket,
+  fantasyPlayers,
+  fantasyPrices,
+  fantasySquads,
+  fantasyStandings,
+  fantasySync,
+} from "@/db/schema";
+import {
+  type ActivityItem,
+  fantasyLeagueId,
+  fetchActivityPage,
+  fetchCurrentWeek,
+  fetchLeagues,
+  fetchMarket,
+  fetchPlayers,
+  fetchStanding,
+  fetchTeam,
+} from "@/lib/bridges/fantasy";
+import { ACTIVITY } from "@/lib/fantasy";
+import { today } from "@/lib/today";
+
+/**
+ * La captura diaria de LaLiga Fantasy.
+ *
+ * El módulo entero existe porque la API **no recuerda**: sirve el estado de hoy
+ * y punto. El precio de ayer, la cláusula de anteayer o el movimiento de la
+ * semana pasada no se pueden pedir después. Lo que no se archive el día que
+ * pasa, se pierde.
+ *
+ * Todas las escrituras son idempotentes por clave natural, así que capturar dos
+ * veces seguidas no duplica nada y reintentar es gratis.
+ */
+
+/** Presupuesto de partida por defecto. Ver la nota larga en `syncManagers`. */
+const DEFAULT_BUDGET = 100_000_000;
+
+/** Páginas de actividad a recorrer como mucho. Es un tope de seguridad. */
+const MAX_ACTIVITY_PAGES = 40;
+
+export type SyncKind =
+  | "managers"
+  | "activity"
+  | "players"
+  | "prices"
+  | "squads"
+  | "market"
+  | "standings";
+
+export type SyncOutcome = {
+  kind: SyncKind;
+  ok: boolean;
+  rows: number;
+  detail?: string;
+};
+
+/** Epoch en segundos de una fecha ISO del API. `null` si no la hay. */
+function epoch(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
+async function record(outcome: SyncOutcome): Promise<SyncOutcome> {
+  try {
+    await db
+      .insert(fantasySync)
+      .values({
+        kind: outcome.kind,
+        ok: outcome.ok,
+        rows: outcome.rows,
+        detail: outcome.detail ?? null,
+        syncedAt: Math.floor(Date.now() / 1000),
+      })
+      .onConflictDoUpdate({
+        target: fantasySync.kind,
+        set: {
+          ok: outcome.ok,
+          rows: outcome.rows,
+          detail: outcome.detail ?? null,
+          syncedAt: Math.floor(Date.now() / 1000),
+        },
+      });
+  } catch {
+    // Que falle el sello de sincronización no puede tumbar la captura.
+  }
+  return outcome;
+}
+
+/* ── Mánagers ────────────────────────────────────────────────────────────── */
+
+/**
+ * Los participantes de la liga, desde la clasificación.
+ *
+ * Sobre el presupuesto inicial: **no se puede leer el de los demás.** La API
+ * devuelve 403 al pedir el saldo de un equipo ajeno y manda `teamMoney: null`
+ * en la clasificación. Así que se asume el de partida del juego para todos y se
+ * corrige el propio, que sí se conoce. Solo afecta al valor absoluto de la caja
+ * reconstruida; los movimientos, que son lo que de verdad se sigue, son exactos.
+ *
+ * El presupuesto solo se escribe al dar de alta al mánager: si algún día se
+ * ajusta a mano, una captura posterior no lo pisa.
+ */
+export async function syncManagers(leagueId: string): Promise<SyncOutcome> {
+  const standing = await fetchStanding(leagueId);
+  if (!standing.ok) {
+    return record({ kind: "managers", ok: false, rows: 0, detail: standing.reason });
+  }
+
+  // Mi propio equipo y mi saldo real solo llegan por el listado de ligas.
+  const leagues = await fetchLeagues();
+  const mine = leagues.ok
+    ? leagues.leagues.find((l) => String(l.id) === String(leagueId))
+    : undefined;
+  const myTeamId = mine?.team?.id != null ? String(mine.team.id) : null;
+
+  let rows = 0;
+  for (const row of standing.standing) {
+    const team = row.team;
+    if (!team?.id) continue;
+    const isMe = myTeamId != null && String(team.id) === myTeamId;
+
+    await db
+      .insert(fantasyManagers)
+      .values({
+        teamId: String(team.id),
+        managerId: team.managerId != null ? String(team.managerId) : null,
+        managerName: team.manager?.managerName ?? "—",
+        teamName: team.manager?.managerName ?? null,
+        initialBudget: isMe ? (mine?.team?.money ?? DEFAULT_BUDGET) : DEFAULT_BUDGET,
+        isMe,
+      })
+      .onConflictDoUpdate({
+        target: fantasyManagers.teamId,
+        set: {
+          managerName: team.manager?.managerName ?? "—",
+          managerId: team.managerId != null ? String(team.managerId) : null,
+          isMe,
+          updatedAt: Math.floor(Date.now() / 1000),
+        },
+      });
+    rows += 1;
+  }
+
+  return record({ kind: "managers", ok: true, rows });
+}
+
+/* ── El libro mayor ──────────────────────────────────────────────────────── */
+
+/**
+ * Normaliza un item del feed a la invariante del replay: `fromTeamId` es quien
+ * suelta al jugador y cobra, `toTeamId` quien lo recibe y paga.
+ *
+ * Solo se han podido observar en vivo los items de alta en la liga, porque la
+ * temporada no ha empezado. Los campos de los tipos con dinero se leen de forma
+ * defensiva probando los nombres plausibles, y **el item entero se archiva en
+ * crudo**: si el mapeo resulta estar incompleto, se corrige y se recalcula sobre
+ * lo ya guardado sin tener que recapturar un histórico que ya no existiría.
+ */
+function normalizeActivity(
+  item: ActivityItem,
+  managersByUserId: Map<string, string>,
+): {
+  at: number;
+  fromTeamId: string | null;
+  toTeamId: string | null;
+  playerId: string | null;
+  amount: number | null;
+} {
+  const pick = (...keys: string[]): unknown => {
+    for (const k of keys) {
+      const v = item[k];
+      if (v !== undefined && v !== null) return v;
+    }
+    return null;
+  };
+
+  const toNum = (v: unknown): number | null => {
+    if (v == null) return null;
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const teamOf = (userId: unknown): string | null => {
+    if (userId == null) return null;
+    return managersByUserId.get(String(userId)) ?? null;
+  };
+
+  const amount = toNum(pick("amount", "money", "price", "salePrice", "buyoutClause"));
+  const playerRaw = pick("playerMasterId", "playerId", "playerMaster");
+  const playerId =
+    playerRaw && typeof playerRaw === "object"
+      ? String((playerRaw as { id?: unknown }).id ?? "")
+      : playerRaw != null
+        ? String(playerRaw)
+        : null;
+
+  // `user1Id` es el protagonista del evento; `user2Id`, la contraparte.
+  const user1 = teamOf(pick("user1Id"));
+  const user2 = teamOf(pick("user2Id"));
+
+  let fromTeamId: string | null = null;
+  let toTeamId: string | null = null;
+
+  switch (item.activityTypeId) {
+    case ACTIVITY.COMPRA:
+    case ACTIVITY.FICHAJE:
+    case ACTIVITY.CLAUSULA:
+      // El protagonista se lleva al jugador: paga.
+      toTeamId = user1;
+      fromTeamId = user2;
+      break;
+    case ACTIVITY.VENTA:
+      // El protagonista suelta al jugador: cobra.
+      fromTeamId = user1;
+      toTeamId = user2;
+      break;
+    case ACTIVITY.PREMIO:
+      // Sin jugador de por medio: el premio lo cobra el protagonista, y el
+      // replay trata este tipo aparte justo por eso.
+      toTeamId = user1;
+      break;
+    default:
+      toTeamId = user1;
+      break;
+  }
+
+  return {
+    at: epoch(item.createdAt) ?? Math.floor(Date.now() / 1000),
+    fromTeamId,
+    toTeamId,
+    playerId: playerId || null,
+    amount,
+  };
+}
+
+/**
+ * Recorre el feed de actividad y archiva lo que no se tenga.
+ *
+ * Para de paginar cuando una página llega vacía o cuando **todos** sus items ya
+ * estaban guardados: en régimen normal eso significa una sola página por
+ * captura, y en la primera recorre el histórico entero.
+ */
+export async function syncActivity(leagueId: string): Promise<SyncOutcome> {
+  const managers = await db.select().from(fantasyManagers);
+  const byUserId = new Map<string, string>();
+  for (const m of managers) {
+    if (m.managerId) byUserId.set(m.managerId, m.teamId);
+  }
+
+  let inserted = 0;
+  let pages = 0;
+
+  for (let index = 0; index < MAX_ACTIVITY_PAGES; index += 1) {
+    const page = await fetchActivityPage(leagueId, index);
+    if (!page.ok) {
+      return record({
+        kind: "activity",
+        ok: false,
+        rows: inserted,
+        detail: page.reason,
+      });
+    }
+    if (page.items.length === 0) break;
+    pages += 1;
+
+    // Qué items de esta página ya teníamos. Hay que preguntarlo ANTES de
+    // escribir: con `onConflictDoUpdate` toda fila cuenta como afectada, así
+    // que contar por el resultado del insert daría siempre "nueva" y la
+    // paginación no pararía nunca.
+    const keys = page.items.map((i) => `${i.id}:0`);
+    const known = new Set(
+      (
+        await db
+          .select({ key: fantasyActivity.eventKey })
+          .from(fantasyActivity)
+          .where(inArray(fantasyActivity.eventKey, keys))
+      ).map((r) => r.key),
+    );
+
+    let fresh = 0;
+    for (const item of page.items) {
+      // El sufijo deja sitio a items con varias operaciones, que es como los
+      // sirve el feed de otras plataformas y podría estrenar esta.
+      const eventKey = `${item.id}:0`;
+      const norm = normalizeActivity(item, byUserId);
+
+      await db
+        .insert(fantasyActivity)
+        .values({
+          eventKey,
+          at: norm.at,
+          activityTypeId: item.activityTypeId,
+          fromTeamId: norm.fromTeamId,
+          toTeamId: norm.toTeamId,
+          playerId: norm.playerId,
+          amount: norm.amount,
+          raw: JSON.stringify(item),
+        })
+        // Se refresca el crudo por si el API enriquece un evento a posteriori,
+        // pero la fila nunca se duplica.
+        .onConflictDoUpdate({
+          target: fantasyActivity.eventKey,
+          set: { raw: JSON.stringify(item), amount: norm.amount },
+        });
+
+      if (!known.has(eventKey)) fresh += 1;
+    }
+    inserted += fresh;
+
+    // Página entera ya conocida: no hay nada más atrás que no tengamos.
+    if (fresh === 0) break;
+  }
+
+  return record({
+    kind: "activity",
+    ok: true,
+    rows: inserted,
+    detail: `${pages} páginas`,
+  });
+}
+
+/* ── Catálogo y precios ──────────────────────────────────────────────────── */
+
+/**
+ * Catálogo y foto de precios del día, en **una sola petición**.
+ *
+ * El endpoint por jugador sirve la serie histórica completa, pero son casi
+ * setecientas llamadas; el catálogo trae el precio de hoy de todos de golpe y
+ * es lo único que hace falta para no perder el día.
+ */
+export async function syncPlayersAndPrices(): Promise<SyncOutcome[]> {
+  const result = await fetchPlayers();
+  if (!result.ok) {
+    return [
+      await record({ kind: "players", ok: false, rows: 0, detail: result.reason }),
+      await record({ kind: "prices", ok: false, rows: 0, detail: result.reason }),
+    ];
+  }
+
+  const date = today();
+  let players = 0;
+  let prices = 0;
+
+  for (const p of result.players) {
+    await db
+      .insert(fantasyPlayers)
+      .values({
+        playerId: p.playerId,
+        nickname: p.nickname,
+        positionId: p.positionId,
+        teamId: p.teamId,
+        image: p.image,
+        playerStatus: p.playerStatus,
+        lastSeasonPoints: p.lastSeasonPoints,
+      })
+      .onConflictDoUpdate({
+        target: fantasyPlayers.playerId,
+        set: {
+          nickname: p.nickname,
+          positionId: p.positionId,
+          teamId: p.teamId,
+          image: p.image,
+          playerStatus: p.playerStatus,
+          lastSeasonPoints: p.lastSeasonPoints,
+          updatedAt: Math.floor(Date.now() / 1000),
+        },
+      });
+    players += 1;
+
+    if (p.marketValue > 0) {
+      await db
+        .insert(fantasyPrices)
+        .values({ playerId: p.playerId, date, marketValue: p.marketValue, bids: null })
+        .onConflictDoUpdate({
+          target: [fantasyPrices.playerId, fantasyPrices.date],
+          set: { marketValue: p.marketValue },
+        });
+      prices += 1;
+    }
+  }
+
+  return [
+    await record({ kind: "players", ok: true, rows: players }),
+    await record({ kind: "prices", ok: true, rows: prices }),
+  ];
+}
+
+/* ── Plantillas y cláusulas ──────────────────────────────────────────────── */
+
+/**
+ * Foto diaria de todas las plantillas de la liga, con la cláusula de cada
+ * jugador y su fecha de desbloqueo.
+ *
+ * La API no expone las cláusulas como recurso propio: hay que recorrer equipo
+ * por equipo. Son pocas peticiones — una por participante — y es lo que
+ * alimenta la pantalla de clausulazos.
+ */
+export async function syncSquads(leagueId: string): Promise<SyncOutcome> {
+  const managers = await db.select().from(fantasyManagers);
+  if (managers.length === 0) {
+    return record({
+      kind: "squads",
+      ok: false,
+      rows: 0,
+      detail: "sin mánagers: hay que sincronizarlos antes",
+    });
+  }
+
+  const date = today();
+  let rows = 0;
+  const failed: string[] = [];
+
+  for (const m of managers) {
+    const result = await fetchTeam(leagueId, m.teamId);
+    if (!result.ok) {
+      // Un equipo que falla no puede tumbar la captura de los demás.
+      failed.push(m.managerName);
+      continue;
+    }
+
+    for (const p of result.team.players ?? []) {
+      const playerId = p.playerMaster?.id;
+      if (!playerId) continue;
+
+      await db
+        .insert(fantasySquads)
+        .values({
+          date,
+          playerId: String(playerId),
+          teamId: m.teamId,
+          buyoutClause: p.buyoutClause ?? null,
+          buyoutClauseLockedUntil: epoch(p.buyoutClauseLockedEndTime),
+        })
+        .onConflictDoUpdate({
+          target: [fantasySquads.date, fantasySquads.playerId],
+          set: {
+            teamId: m.teamId,
+            buyoutClause: p.buyoutClause ?? null,
+            buyoutClauseLockedUntil: epoch(p.buyoutClauseLockedEndTime),
+          },
+        });
+      rows += 1;
+    }
+  }
+
+  return record({
+    kind: "squads",
+    ok: failed.length < managers.length,
+    rows,
+    detail: failed.length ? `sin datos de: ${failed.join(", ")}` : undefined,
+  });
+}
+
+/* ── Mercado ─────────────────────────────────────────────────────────────── */
+
+export async function syncMarket(leagueId: string): Promise<SyncOutcome> {
+  const result = await fetchMarket(leagueId);
+  if (!result.ok) {
+    return record({ kind: "market", ok: false, rows: 0, detail: result.reason });
+  }
+
+  const date = today();
+  let rows = 0;
+
+  for (const entry of result.market) {
+    const playerId = entry.playerMaster?.id;
+    if (!playerId) continue;
+
+    await db
+      .insert(fantasyMarket)
+      .values({
+        date,
+        playerId: String(playerId),
+        salePrice: entry.salePrice ?? null,
+        // El listado de mercado no dice quién vende. Cuando no lo vende el
+        // propio juego (`marketPlayerLeague`), el dueño se resuelve cruzando
+        // con la foto de plantillas del mismo día, que sí trae `playerMarket`.
+        sellerTeamId: null,
+        expiresAt: epoch(entry.expirationDate),
+      })
+      .onConflictDoUpdate({
+        target: [fantasyMarket.date, fantasyMarket.playerId],
+        set: {
+          salePrice: entry.salePrice ?? null,
+          expiresAt: epoch(entry.expirationDate),
+        },
+      });
+    rows += 1;
+  }
+
+  return record({ kind: "market", ok: true, rows });
+}
+
+/* ── Clasificación ───────────────────────────────────────────────────────── */
+
+export async function syncStandings(leagueId: string): Promise<SyncOutcome> {
+  const [standing, week] = await Promise.all([
+    fetchStanding(leagueId),
+    fetchCurrentWeek(),
+  ]);
+  if (!standing.ok) {
+    return record({ kind: "standings", ok: false, rows: 0, detail: standing.reason });
+  }
+
+  const weekNumber = week.ok ? week.week.weekNumber : 0;
+  let rows = 0;
+
+  for (const row of standing.standing) {
+    if (!row.team?.id) continue;
+    await db
+      .insert(fantasyStandings)
+      .values({
+        week: weekNumber,
+        teamId: String(row.team.id),
+        position: row.position ?? null,
+        points: row.points ?? null,
+        teamValue: row.team.teamValue ?? null,
+      })
+      .onConflictDoUpdate({
+        target: [fantasyStandings.week, fantasyStandings.teamId],
+        set: {
+          position: row.position ?? null,
+          points: row.points ?? null,
+          teamValue: row.team.teamValue ?? null,
+        },
+      });
+    rows += 1;
+  }
+
+  return record({ kind: "standings", ok: true, rows });
+}
+
+/* ── La captura completa ─────────────────────────────────────────────────── */
+
+/**
+ * Una pasada entera. El orden importa: los mánagers van primero porque el
+ * resto los necesita para resolver a quién pertenece cada cosa.
+ *
+ * Nunca lanza: cada paso devuelve su resultado y un fallo aislado no impide que
+ * los demás se capturen. Perder el mercado de un día es una lástima; perder
+ * también los precios por culpa del mercado sería absurdo.
+ */
+export async function syncFantasy(): Promise<SyncOutcome[]> {
+  const leagueId = fantasyLeagueId();
+  const outcomes: SyncOutcome[] = [];
+
+  // El catálogo y los precios son públicos: se capturan aunque no haya liga.
+  try {
+    outcomes.push(...(await syncPlayersAndPrices()));
+  } catch (err) {
+    outcomes.push({ kind: "players", ok: false, rows: 0, detail: String(err) });
+  }
+
+  if (!leagueId) {
+    return outcomes;
+  }
+
+  const steps: [SyncKind, () => Promise<SyncOutcome>][] = [
+    ["managers", () => syncManagers(leagueId)],
+    ["activity", () => syncActivity(leagueId)],
+    ["squads", () => syncSquads(leagueId)],
+    ["market", () => syncMarket(leagueId)],
+    ["standings", () => syncStandings(leagueId)],
+  ];
+
+  for (const [kind, run] of steps) {
+    try {
+      outcomes.push(await run());
+    } catch (err) {
+      outcomes.push({
+        kind,
+        ok: false,
+        rows: 0,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // Un apunte en el feed del hub solo cuando ha pasado algo de verdad. Sin
+  // esto, el panel se llenaría de "capturado" un día sí y otro también.
+  const newEvents = outcomes.find((o) => o.kind === "activity")?.rows ?? 0;
+  if (newEvents > 0) {
+    try {
+      await db.insert(activityLog).values({
+        module: "/fantasy",
+        kind: "captura",
+        summary: `${newEvents} movimiento${newEvents === 1 ? "" : "s"} nuevo${newEvents === 1 ? "" : "s"} en la liga`,
+        at: Math.floor(Date.now() / 1000),
+      });
+    } catch {
+      // El feed del hub es un adorno: no puede hacer fallar la captura.
+    }
+  }
+
+  return outcomes;
+}
+
+/** Cuándo se capturó cada cosa por última vez. Para poder decir la verdad. */
+export async function getSyncState() {
+  try {
+    return await db.select().from(fantasySync);
+  } catch {
+    return [];
+  }
+}
+
+/** Segundos desde la última captura de actividad, o `null` si nunca la hubo. */
+export async function secondsSinceLastSync(): Promise<number | null> {
+  try {
+    const rows = await db
+      .select({ syncedAt: sql<number>`max(${fantasySync.syncedAt})` })
+      .from(fantasySync);
+    const last = rows[0]?.syncedAt;
+    return last ? Math.floor(Date.now() / 1000) - last : null;
+  } catch {
+    return null;
+  }
+}

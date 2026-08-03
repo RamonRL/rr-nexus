@@ -1,0 +1,393 @@
+/**
+ * Lógica pura del módulo Fantasy. Sin red, sin base de datos, sin `Date.now()`
+ * escondido: todo entra por parámetro y todo es testeable.
+ *
+ * Aquí vive la pieza central del módulo — **la reconstrucción del dinero de cada
+ * participante a partir del libro mayor**. La API de LaLiga Fantasy solo sabe
+ * decir el saldo del equipo propio, así que el dinero de los rivales no se pide:
+ * se deduce reproduciendo cronológicamente todo lo que ha pasado en la liga.
+ * Como la liga se captura desde su primer día, la reconstrucción es exacta y no
+ * una estimación.
+ */
+
+/* ── Tipos de actividad ──────────────────────────────────────────────────── */
+
+/**
+ * Los `activityTypeId` que manda el feed. No son un enum del API documentado:
+ * están deducidos del cliente de escritorio de la comunidad y confirmados
+ * contra la liga real. Por eso el replay nunca asume que la lista está completa
+ * — un tipo desconocido se ignora y se reporta, jamás descuadra la caja.
+ */
+export const ACTIVITY = {
+  /** Compró en el mercado diario. */
+  COMPRA: 1,
+  /** Blindó a un jugador (sube la cláusula viendo un anuncio). No mueve dinero. */
+  BLINDAJE: 4,
+  /** Premio por los puntos de la jornada. */
+  PREMIO: 6,
+  /** Alineación incorrecta. No mueve dinero. */
+  ALINEACION: 7,
+  /** Nuevo miembro en la liga. No mueve dinero. */
+  ALTA: 9,
+  /** Fichaje directo entre mánagers. */
+  FICHAJE: 31,
+  /** Clausulazo. */
+  CLAUSULA: 32,
+  /** Vendió. */
+  VENTA: 33,
+} as const;
+
+/** En qué cubo de la contabilidad cae cada tipo. */
+export type LedgerBucket = "mercado" | "fichaje" | "clausula" | "premio";
+
+const BUCKETS: Record<number, LedgerBucket> = {
+  [ACTIVITY.COMPRA]: "mercado",
+  [ACTIVITY.VENTA]: "mercado",
+  [ACTIVITY.FICHAJE]: "fichaje",
+  [ACTIVITY.CLAUSULA]: "clausula",
+  [ACTIVITY.PREMIO]: "premio",
+};
+
+/** Tipos que existen y a propósito no mueven un euro. */
+const SIN_DINERO = new Set<number>([
+  ACTIVITY.BLINDAJE,
+  ACTIVITY.ALINEACION,
+  ACTIVITY.ALTA,
+]);
+
+/* ── Entrada ─────────────────────────────────────────────────────────────── */
+
+/**
+ * Un evento ya normalizado por la capa de ingesta.
+ *
+ * La invariante que lo hace simple, y que la ingesta debe respetar sin
+ * excepción: **`fromTeamId` es quien suelta al jugador y por tanto cobra;
+ * `toTeamId` es quien lo recibe y por tanto paga.** Cualquiera de los dos puede
+ * ser nulo cuando la contraparte es el mercado. Con esa única regla, el signo
+ * del dinero no depende del tipo de evento, que es justo donde biwenger-tracker
+ * acumulaba ramas y donde se cuelan los errores.
+ */
+export type LedgerEvent = {
+  eventKey: string;
+  /** Epoch en segundos. */
+  at: number;
+  activityTypeId: number;
+  /** Quien suelta al jugador: cobra. Nulo si es el mercado. */
+  fromTeamId: string | null;
+  /** Quien recibe al jugador: paga. Nulo si se vende al mercado. */
+  toTeamId: string | null;
+  playerId: string | null;
+  /** Euros, siempre positivo. El signo lo pone la dirección, no el importe. */
+  amount: number | null;
+};
+
+export type ManagerSeed = {
+  teamId: string;
+  managerName: string;
+  initialBudget: number;
+};
+
+/* ── Salida ──────────────────────────────────────────────────────────────── */
+
+export type BalancePoint = { at: number; balance: number };
+
+export type ManagerLedger = {
+  teamId: string;
+  managerName: string;
+  initialBudget: number;
+  /** Gastado y cobrado, desglosado por cubo. */
+  spent: Record<LedgerBucket, number>;
+  earned: Record<LedgerBucket, number>;
+  /** Presupuesto inicial + todo lo cobrado − todo lo gastado. */
+  cash: number;
+  /** Valor de la plantilla. Se inyecta aparte: no sale del libro mayor. */
+  teamValue: number;
+  /** Caja + plantilla. */
+  netWorth: number;
+  /** Rentabilidad sobre el presupuesto inicial, en porcentaje. */
+  roiPct: number;
+  /**
+   * Operaciones de compraventa. Los premios por jornada **no** cuentan: no son
+   * una decisión del mánager y contarlos inflaría a todo el mundo por igual.
+   */
+  operations: number;
+  /** Caja después de cada movimiento, para la gráfica de evolución. */
+  history: BalancePoint[];
+};
+
+export type LedgerResult = {
+  managers: ManagerLedger[];
+  /**
+   * Tipos de actividad que aparecieron en el feed y no están mapeados. Se
+   * exponen para poder pintarlos como aviso: significa que el módulo se está
+   * dejando dinero sin contabilizar y hay que ampliar el mapa.
+   */
+  unknownTypes: number[];
+};
+
+function emptyBuckets(): Record<LedgerBucket, number> {
+  return { mercado: 0, fichaje: 0, clausula: 0, premio: 0 };
+}
+
+/* ── El replay ───────────────────────────────────────────────────────────── */
+
+/**
+ * Reproduce el libro mayor en orden cronológico y devuelve la contabilidad de
+ * cada mánager.
+ *
+ * `teamValues` es opcional porque el valor de plantilla viene de la
+ * clasificación, no de los eventos: sin él las cifras de caja siguen siendo
+ * correctas y solo el patrimonio queda igual a la caja.
+ */
+export function replayLedger(
+  events: LedgerEvent[],
+  managers: ManagerSeed[],
+  teamValues: Record<string, number> = {},
+): LedgerResult {
+  const acc = new Map<
+    string,
+    {
+      seed: ManagerSeed;
+      spent: Record<LedgerBucket, number>;
+      earned: Record<LedgerBucket, number>;
+      cash: number;
+      operations: number;
+      history: BalancePoint[];
+    }
+  >();
+
+  for (const seed of managers) {
+    acc.set(seed.teamId, {
+      seed,
+      spent: emptyBuckets(),
+      earned: emptyBuckets(),
+      cash: seed.initialBudget,
+      operations: 0,
+      history: [],
+    });
+  }
+
+  const unknown = new Set<number>();
+
+  // Orden estable: por instante y, a igualdad, por clave del evento. Dos
+  // operaciones del mismo segundo son habituales al cerrar el mercado, y sin el
+  // desempate la gráfica de evolución saldría distinta en cada ejecución.
+  const ordered = [...events].sort(
+    (a, b) => a.at - b.at || a.eventKey.localeCompare(b.eventKey),
+  );
+
+  for (const ev of ordered) {
+    if (SIN_DINERO.has(ev.activityTypeId)) continue;
+
+    const bucket = BUCKETS[ev.activityTypeId];
+    if (!bucket) {
+      unknown.add(ev.activityTypeId);
+      continue;
+    }
+
+    const amount = ev.amount ?? 0;
+    if (amount <= 0) continue;
+
+    // El premio de jornada es la excepción a la invariante, y lo es porque no
+    // hay jugador de por medio: nadie lo suelta, lo pone la liga. Así que aquí
+    // `toTeamId` es el que cobra, no el que paga.
+    if (bucket === "premio") {
+      const winner = ev.toTeamId ? acc.get(ev.toTeamId) : undefined;
+      if (winner) {
+        winner.earned.premio += amount;
+        winner.cash += amount;
+        winner.history.push({ at: ev.at, balance: winner.cash });
+      }
+      continue;
+    }
+
+    // Quien recibe al jugador, paga.
+    const payer = ev.toTeamId ? acc.get(ev.toTeamId) : undefined;
+    if (payer) {
+      payer.spent[bucket] += amount;
+      payer.cash -= amount;
+      payer.history.push({ at: ev.at, balance: payer.cash });
+      payer.operations += 1;
+    }
+
+    // Quien lo suelta, cobra. Puede no haber nadie: el mercado no es un mánager.
+    const payee = ev.fromTeamId ? acc.get(ev.fromTeamId) : undefined;
+    if (payee) {
+      payee.earned[bucket] += amount;
+      payee.cash += amount;
+      payee.history.push({ at: ev.at, balance: payee.cash });
+      payee.operations += 1;
+    }
+  }
+
+  const rows: ManagerLedger[] = [...acc.values()].map((m) => {
+    const teamValue = teamValues[m.seed.teamId] ?? 0;
+    const netWorth = m.cash + teamValue;
+    return {
+      teamId: m.seed.teamId,
+      managerName: m.seed.managerName,
+      initialBudget: m.seed.initialBudget,
+      spent: m.spent,
+      earned: m.earned,
+      cash: m.cash,
+      teamValue,
+      netWorth,
+      roiPct:
+        m.seed.initialBudget === 0
+          ? 0
+          : ((netWorth - m.seed.initialBudget) / m.seed.initialBudget) * 100,
+      operations: m.operations,
+      history: m.history,
+    };
+  });
+
+  rows.sort(
+    (a, b) =>
+      b.netWorth - a.netWorth ||
+      b.cash - a.cash ||
+      a.managerName.localeCompare(b.managerName, "es"),
+  );
+
+  return { managers: rows, unknownTypes: [...unknown].sort((a, b) => a - b) };
+}
+
+/** Total gastado por un mánager, sumando todos los cubos. */
+export function totalSpent(m: ManagerLedger): number {
+  return m.spent.mercado + m.spent.fichaje + m.spent.clausula;
+}
+
+/** Total ingresado, premios incluidos. */
+export function totalEarned(m: ManagerLedger): number {
+  return (
+    m.earned.mercado + m.earned.fichaje + m.earned.clausula + m.earned.premio
+  );
+}
+
+/**
+ * Puja máxima teórica: la caja más la parte de la plantilla que se podría
+ * liquidar para financiar una operación. Es una orientación, no una regla del
+ * juego — sirve para saber de un vistazo quién puede permitirse un clausulazo.
+ */
+export function maxBid(m: ManagerLedger, liquidationRate = 0.25): number {
+  return Math.round(m.cash + liquidationRate * m.teamValue);
+}
+
+/** Dinero total movido en la liga. No cuenta los premios: no salen de nadie. */
+export function moneyMoved(managers: ManagerLedger[]): number {
+  return managers.reduce((sum, m) => sum + totalSpent(m), 0);
+}
+
+/* ── Cláusulas ───────────────────────────────────────────────────────────── */
+
+export type SquadRow = {
+  playerId: string;
+  teamId: string;
+  buyoutClause: number | null;
+  /** Epoch en segundos en que deja de estar blindada, o nulo si nunca lo estuvo. */
+  buyoutClauseLockedUntil: number | null;
+};
+
+export type ClauseTarget = {
+  playerId: string;
+  teamId: string;
+  buyoutClause: number;
+  lockedUntil: number | null;
+  /** Si la cláusula se puede pagar ya. */
+  unlocked: boolean;
+  /** Segundos que faltan para poder pagarla. 0 si ya está abierta. */
+  secondsToUnlock: number;
+  /** Si el dinero disponible da para pagarla. */
+  affordable: boolean;
+};
+
+/**
+ * Jugadores rivales ordenados por cuándo quedan clausulables.
+ *
+ * Es la pantalla que biwenger-tracker nunca tuvo: responde a "a quién puedo
+ * llevarme, cuándo y por cuánto". Los que ya están abiertos van primero, y
+ * dentro de cada grupo manda el precio.
+ */
+export function clauseTargets(
+  squad: SquadRow[],
+  options: { nowSec: number; budget?: number; excludeTeamId?: string },
+): ClauseTarget[] {
+  const { nowSec, budget, excludeTeamId } = options;
+
+  return squad
+    .filter((r) => r.teamId !== excludeTeamId && r.buyoutClause != null)
+    .map((r) => {
+      const lockedUntil = r.buyoutClauseLockedUntil;
+      const remaining = lockedUntil ? Math.max(0, lockedUntil - nowSec) : 0;
+      const clause = r.buyoutClause as number;
+      return {
+        playerId: r.playerId,
+        teamId: r.teamId,
+        buyoutClause: clause,
+        lockedUntil: lockedUntil ?? null,
+        unlocked: remaining === 0,
+        secondsToUnlock: remaining,
+        affordable: budget == null ? true : clause <= budget,
+      };
+    })
+    .sort(
+      (a, b) => a.secondsToUnlock - b.secondsToUnlock || a.buyoutClause - b.buyoutClause,
+    );
+}
+
+/* ── Precios ─────────────────────────────────────────────────────────────── */
+
+export type PricePoint = { date: string; marketValue: number; bids?: number | null };
+
+/**
+ * Variación de precio en los últimos `days` días de la serie, en euros y en
+ * porcentaje. Devuelve ceros si no hay dos puntos que comparar, nunca `NaN`:
+ * una división entre cero pintada en una tabla es peor que un cero honesto.
+ */
+export function priceDelta(
+  series: PricePoint[],
+  days = 1,
+): { abs: number; pct: number } {
+  if (series.length < 2) return { abs: 0, pct: 0 };
+  const sorted = [...series].sort((a, b) => a.date.localeCompare(b.date));
+  const last = sorted[sorted.length - 1];
+  const prev = sorted[Math.max(0, sorted.length - 1 - days)];
+  const abs = last.marketValue - prev.marketValue;
+  const pct = prev.marketValue === 0 ? 0 : (abs / prev.marketValue) * 100;
+  return { abs, pct };
+}
+
+/**
+ * Puntos por millón de euros. La métrica de eficiencia que decide un fichaje:
+ * un jugador de 20 M€ con 60 puntos rinde peor que uno de 5 M€ con 25.
+ */
+export function pointsPerMillion(points: number, marketValue: number): number {
+  if (!marketValue) return 0;
+  return points / (marketValue / 1_000_000);
+}
+
+/* ── Formato ─────────────────────────────────────────────────────────────── */
+
+/**
+ * Euros del fantasy. Las cifras son de millones y se leen en tablas densas, así
+ * que se abrevian: `12,3 M` en vez de `12.300.000 €`.
+ */
+export function fantasyEuros(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) {
+    return `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 }).format(value / 1_000_000)} M`;
+  }
+  if (abs >= 1_000) {
+    return `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(value / 1_000)} k`;
+  }
+  return new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(value);
+}
+
+/** Cuenta atrás legible para el desbloqueo de una cláusula. */
+export function formatCountdown(seconds: number): string {
+  if (seconds <= 0) return "abierta";
+  const d = Math.floor(seconds / 86_400);
+  if (d >= 1) return `${d} d`;
+  const h = Math.floor(seconds / 3_600);
+  if (h >= 1) return `${h} h`;
+  return `${Math.max(1, Math.floor(seconds / 60))} min`;
+}

@@ -307,6 +307,187 @@ export const goals = sqliteTable("goals", {
   createdAt: integer("created_at").notNull().default(now),
 });
 
+/* ── Fantasy ─────────────────────────────────────────────────────────────── */
+
+/**
+ * LaLiga Fantasy no recuerda casi nada: sirve el estado de hoy y poco más. El
+ * valor del módulo está justo en lo que su API olvida — el precio de ayer, la
+ * cláusula de anteayer, el saldo tras cada operación. Por eso estas tablas son
+ * un archivo histórico y no una caché: lo que no se capture el día que pasa, se
+ * pierde para siempre.
+ *
+ * Los ids del API llegan como cadenas (`"68"`, `"28000148"`) y se guardan tal
+ * cual. Convertirlos a entero no aporta nada y sí arriesga colisiones el día que
+ * introduzcan un id no numérico.
+ */
+
+export const fantasyManagers = sqliteTable("fantasy_managers", {
+  /** Id del equipo en la liga. Es la clave con la que viaja todo lo demás. */
+  teamId: text("team_id").primaryKey(),
+  managerId: text("manager_id"),
+  managerName: text("manager_name").notNull(),
+  teamName: text("team_name"),
+  /**
+   * Presupuesto de partida, en euros. Va aquí y por id, no en un fichero
+   * indexado por nombre: biwenger-tracker lo tenía por nombre de equipo y un
+   * renombrado le corrompía en silencio toda la contabilidad de ese mánager.
+   */
+  initialBudget: integer("initial_budget").notNull().default(100_000_000),
+  /** El equipo de Ramon, para poder destacarlo sin comparar nombres. */
+  isMe: integer("is_me", { mode: "boolean" }).notNull().default(false),
+  updatedAt: integer("updated_at").notNull().default(now),
+});
+
+/**
+ * El libro mayor de la liga: el feed de actividad, normalizado. De aquí sale
+ * por reproducción cronológica el dinero de cada participante, que es la
+ * prioridad número uno del módulo.
+ */
+export const fantasyActivity = sqliteTable(
+  "fantasy_activity",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /**
+     * Clave natural del evento. El feed devuelve items que pueden contener
+     * varias operaciones, así que se compone como `{idDelItem}:{índice}` — el
+     * mismo truco que usaba biwenger-tracker. Hace la ingesta idempotente:
+     * recapturar la misma página no duplica ni una fila.
+     */
+    eventKey: text("event_key").notNull().unique(),
+    /** Epoch en segundos: aquí importa el instante, no el día. */
+    at: integer("at").notNull(),
+    /** Tipo tal cual lo manda el API: 1 compró, 6 premio, 31 fichó, 32 clausuló, 33 vendió. */
+    activityTypeId: integer("activity_type_id").notNull(),
+    /** Quién suelta al jugador. Nulo cuando la contraparte es el mercado. */
+    fromTeamId: text("from_team_id"),
+    /** Quién lo recibe. Nulo cuando se vende al mercado. */
+    toTeamId: text("to_team_id"),
+    playerId: text("player_id"),
+    /** Importe en euros, siempre positivo: el signo lo pone el tipo de evento. */
+    amount: integer("amount"),
+    /**
+     * El item original íntegro. La 26/27 estrena tipos de actividad y sin esto
+     * un tipo mal mapeado obligaría a recapturar un histórico que ya no existe;
+     * con esto se corrige el mapeo y se recalcula sobre lo guardado.
+     */
+    raw: text("raw").notNull(),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [
+    index("fantasy_activity_at").on(t.at),
+    index("fantasy_activity_type").on(t.activityTypeId),
+  ],
+);
+
+/** Espejo del catálogo público de jugadores. Cambia poco; se refresca a diario. */
+export const fantasyPlayers = sqliteTable("fantasy_players", {
+  playerId: text("player_id").primaryKey(),
+  nickname: text("nickname").notNull(),
+  /** 1 portero, 2 defensa, 3 centrocampista, 4 delantero, 5 entrenador. */
+  positionId: integer("position_id").notNull(),
+  /** Equipo de LaLiga, no el de la liga privada. */
+  teamId: text("team_id"),
+  image: text("image"),
+  /** `ok`, `injured`, `doubtful`, `suspended`… tal cual lo manda el API. */
+  playerStatus: text("player_status"),
+  lastSeasonPoints: integer("last_season_points"),
+  updatedAt: integer("updated_at").notNull().default(now),
+});
+
+/**
+ * Serie diaria de precios. El API la sirve completa por jugador, así que la
+ * primera captura siembra el histórico entero y a partir de ahí solo se añade
+ * el día nuevo. `bids` es el número de pujas: mide el interés real del mercado,
+ * que es una señal que Biwenger nunca dio.
+ */
+export const fantasyPrices = sqliteTable(
+  "fantasy_prices",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    playerId: text("player_id").notNull(),
+    /** `YYYY-MM-DD`: un precio pertenece a un día, no a un instante. */
+    date: text("date").notNull(),
+    marketValue: integer("market_value").notNull(),
+    bids: integer("bids"),
+  },
+  (t) => [
+    uniqueIndex("fantasy_prices_player_date").on(t.playerId, t.date),
+    index("fantasy_prices_date").on(t.date),
+  ],
+);
+
+/**
+ * Foto diaria de quién tiene a quién, con su cláusula y su bloqueo. El API no
+ * expone las cláusulas como recurso propio: se obtienen recorriendo la
+ * plantilla de cada equipo de la liga. De aquí salen los clausulazos y la
+ * evolución del valor de cada plantilla.
+ */
+export const fantasySquads = sqliteTable(
+  "fantasy_squads",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** `YYYY-MM-DD`. */
+    date: text("date").notNull(),
+    playerId: text("player_id").notNull(),
+    /** Dueño del jugador ese día. */
+    teamId: text("team_id").notNull(),
+    buyoutClause: integer("buyout_clause"),
+    /** Epoch en segundos en que la cláusula deja de estar blindada. */
+    buyoutClauseLockedUntil: integer("buyout_clause_locked_until"),
+  },
+  (t) => [
+    uniqueIndex("fantasy_squads_date_player").on(t.date, t.playerId),
+    index("fantasy_squads_team").on(t.date, t.teamId),
+  ],
+);
+
+/** El mercado de cada día: quién está en venta, a cuánto y hasta cuándo. */
+export const fantasyMarket = sqliteTable(
+  "fantasy_market",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** `YYYY-MM-DD`. */
+    date: text("date").notNull(),
+    playerId: text("player_id").notNull(),
+    salePrice: integer("sale_price"),
+    /** Nulo cuando lo vende el propio mercado y no un mánager. */
+    sellerTeamId: text("seller_team_id"),
+    /** Epoch en segundos del cierre de la puja. */
+    expiresAt: integer("expires_at"),
+  },
+  (t) => [uniqueIndex("fantasy_market_date_player").on(t.date, t.playerId)],
+);
+
+/** Clasificación por jornada: puntos, posición y valor de plantilla. */
+export const fantasyStandings = sqliteTable(
+  "fantasy_standings",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    week: integer("week").notNull(),
+    teamId: text("team_id").notNull(),
+    position: integer("position"),
+    points: integer("points"),
+    teamValue: integer("team_value"),
+  },
+  (t) => [uniqueIndex("fantasy_standings_week_team").on(t.week, t.teamId)],
+);
+
+/**
+ * Una fila por tipo de captura con su último resultado. Existe para poder
+ * decir la verdad en pantalla — "capturado hace 12 minutos" — en vez de dar a
+ * entender que el dato es de este segundo.
+ */
+export const fantasySync = sqliteTable("fantasy_sync", {
+  /** `activity`, `prices`, `squads`, `market`, `standings`, `players`. */
+  kind: text("kind").primaryKey(),
+  syncedAt: integer("synced_at").notNull().default(now),
+  ok: integer("ok", { mode: "boolean" }).notNull().default(true),
+  /** Motivo del puente cuando falla, o un resumen corto cuando va bien. */
+  detail: text("detail"),
+  /** Filas nuevas o actualizadas en la última pasada. */
+  rows: integer("rows").notNull().default(0),
+});
+
 /* ── Primitivas del hub ──────────────────────────────────────────────────── */
 
 /**

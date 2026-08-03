@@ -42,6 +42,17 @@ export function longDate(now: Date = new Date()): string {
 }
 
 /**
+ * El instante actual en epoch de segundos.
+ *
+ * Igual que `daysUntil`, vive aquí para que las páginas no lean el reloj dentro
+ * del render: se calcula una vez en el servidor y se pasa hacia abajo, así todo
+ * lo que se pinta en una misma pantalla cuenta desde el mismo instante.
+ */
+export function nowSeconds(now: Date = new Date()): number {
+  return Math.floor(now.getTime() / 1000);
+}
+
+/**
  * Días naturales que faltan hasta una fecha; negativo si ya pasó.
  *
  * Vive aquí y no en el componente que la usa porque leer el reloj es impuro, y

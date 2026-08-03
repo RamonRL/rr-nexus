@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { syncFantasy } from "@/db/fantasy-ingest";
+import { backfillPriceHistory, syncFantasy } from "@/db/fantasy-ingest";
 
 /**
  * La captura diaria de LaLiga Fantasy.
@@ -38,6 +38,32 @@ export async function GET(request: Request) {
   }
 
   const started = Date.now();
+  const url = new URL(request.url);
+
+  // `?backfill=1` siembra el histórico de precios: una petición por jugador,
+  // así que es de disparar a mano una vez y nunca desde el cron. La pasada
+  // entera pasa del minuto que aguanta una función, de ahí `offset` y `limit`:
+  // la respuesta trae `nextOffset` para encadenar el siguiente trozo.
+  if (url.searchParams.get("backfill") === "1") {
+    const toInt = (name: string) => {
+      const raw = url.searchParams.get(name);
+      const n = raw == null ? NaN : Number(raw);
+      return Number.isFinite(n) && n >= 0 ? n : undefined;
+    };
+
+    const outcome = await backfillPriceHistory({
+      offset: toInt("offset") ?? 0,
+      limit: toInt("limit") ?? 200,
+    });
+
+    return NextResponse.json({
+      ok: outcome.ok,
+      ms: Date.now() - started,
+      nextOffset: outcome.nextOffset,
+      outcomes: [outcome],
+    });
+  }
+
   const outcomes = await syncFantasy();
 
   return NextResponse.json({

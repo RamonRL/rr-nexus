@@ -20,6 +20,7 @@ import {
   fetchLeagues,
   fetchMarket,
   fetchPlayers,
+  fetchPriceHistory,
   fetchStanding,
   fetchTeam,
 } from "@/lib/bridges/fantasy";
@@ -390,6 +391,92 @@ export async function syncPlayersAndPrices(): Promise<SyncOutcome[]> {
     await record({ kind: "players", ok: true, rows: players }),
     await record({ kind: "prices", ok: true, rows: prices }),
   ];
+}
+
+/**
+ * Siembra el histórico de precios desde el endpoint público por jugador.
+ *
+ * La captura diaria solo puede guardar el precio de hoy, así que un módulo
+ * recién estrenado nace sin ninguna variación que enseñar: todas las columnas
+ * de subida y bajada saldrían vacías hasta pasada una semana. Este endpoint
+ * sirve la serie completa desde el principio de temporada, y con una pasada el
+ * módulo arranca ya con contexto.
+ *
+ * Es caro —una petición por jugador— así que **no va en el cron**: se dispara a
+ * mano una vez. Se lanza en tandas para no encadenar setecientas peticiones
+ * secuenciales ni disparar el rate limit del API, que responde 429.
+ *
+ * Se puede trocear con `offset` y `limit` porque la pasada entera ronda los 80
+ * segundos y una función de Vercel se corta antes: en producción hay que pedirlo
+ * por partes, y por eso el resultado dice siempre dónde se quedó.
+ */
+export async function backfillPriceHistory({
+  batchSize = 8,
+  offset = 0,
+  limit,
+}: { batchSize?: number; offset?: number; limit?: number } = {}): Promise<
+  SyncOutcome & { nextOffset: number | null }
+> {
+  const catalog = await fetchPlayers();
+  if (!catalog.ok) {
+    return {
+      ...(await record({ kind: "prices", ok: false, rows: 0, detail: catalog.reason })),
+      nextOffset: null,
+    };
+  }
+
+  const all = catalog.players.map((p) => p.playerId);
+  const end = limit != null ? Math.min(all.length, offset + limit) : all.length;
+  const ids = all.slice(offset, end);
+  let rows = 0;
+  let failed = 0;
+
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const batch = ids.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async (playerId) => ({
+        playerId,
+        result: await fetchPriceHistory(playerId),
+      })),
+    );
+
+    for (const { playerId, result } of results) {
+      if (!result.ok) {
+        failed += 1;
+        continue;
+      }
+      for (const point of result.history) {
+        await db
+          .insert(fantasyPrices)
+          .values({
+            playerId,
+            date: point.date,
+            marketValue: point.marketValue,
+            bids: point.bids,
+          })
+          .onConflictDoUpdate({
+            target: [fantasyPrices.playerId, fantasyPrices.date],
+            set: { marketValue: point.marketValue, bids: point.bids },
+          });
+        rows += 1;
+      }
+    }
+  }
+
+  const nextOffset = end < all.length ? end : null;
+
+  return {
+    ...(await record({
+      kind: "prices",
+      ok: failed < ids.length || ids.length === 0,
+      rows,
+      detail:
+        `histórico ${offset}–${end} de ${all.length}` +
+        (failed ? ` · ${failed} sin serie` : "") +
+        (nextOffset ? ` · sigue en ${nextOffset}` : " · completo"),
+    })),
+    nextOffset,
+  };
 }
 
 /* ── Plantillas y cláusulas ──────────────────────────────────────────────── */

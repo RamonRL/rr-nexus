@@ -1,0 +1,202 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Clock } from "lucide-react";
+import { Delta, Money, PlayerCell } from "@/components/fantasy/bits";
+import type { MarketRow } from "@/db/fantasy-queries";
+import { fantasyEuros, formatCountdown } from "@/lib/fantasy";
+import { cn } from "@/rr-design/components/cn";
+
+/**
+ * El mercado del día.
+ *
+ * La columna que decide es **Prima**: la diferencia entre lo que piden y lo que
+ * el jugador vale de verdad. Es lo que convierte una lista de nombres en una
+ * lista de decisiones — en negativo es un jugador por debajo de su precio.
+ */
+
+type SortKey = "salePrice" | "discount" | "ppm" | "deltaWeek" | "expiresAt";
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "discount", label: "Chollos" },
+  { key: "salePrice", label: "Precio" },
+  { key: "ppm", label: "Puntos por millón" },
+  { key: "deltaWeek", label: "Subida semanal" },
+  { key: "expiresAt", label: "Cierra antes" },
+];
+
+const POSITIONS = [
+  { id: 1, label: "POR" },
+  { id: 2, label: "DEF" },
+  { id: 3, label: "MED" },
+  { id: 4, label: "DEL" },
+  { id: 5, label: "ENT" },
+];
+
+export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: number }) {
+  const [sort, setSort] = useState<SortKey>("discount");
+  const [positions, setPositions] = useState<number[]>([]);
+  const [onlyFree, setOnlyFree] = useState(false);
+
+  const shown = useMemo(() => {
+    let list = rows;
+    if (positions.length) list = list.filter((r) => positions.includes(r.positionId));
+    if (onlyFree) list = list.filter((r) => r.sellerName == null);
+
+    return [...list].sort((a, b) => {
+      switch (sort) {
+        case "discount":
+          // Lo más barato respecto a su valor primero: prima más negativa.
+          return a.discount - b.discount;
+        case "salePrice":
+          return b.salePrice - a.salePrice;
+        case "ppm":
+          return b.ppm - a.ppm;
+        case "deltaWeek":
+          return b.deltaWeek - a.deltaWeek;
+        case "expiresAt":
+          return (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity);
+      }
+    });
+  }, [rows, sort, positions, onlyFree]);
+
+  const togglePosition = (id: number) =>
+    setPositions((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Los filtros van en una fila sobre la tabla, no en una barra lateral:
+          son cinco y caben. */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="mr-1 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
+            Ordenar
+          </span>
+          {SORTS.map((s) => (
+            <Chip key={s.key} active={sort === s.key} onClick={() => setSort(s.key)}>
+              {s.label}
+            </Chip>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1">
+          {POSITIONS.map((p) => (
+            <Chip
+              key={p.id}
+              active={positions.includes(p.id)}
+              onClick={() => togglePosition(p.id)}
+            >
+              {p.label}
+            </Chip>
+          ))}
+          <Chip active={onlyFree} onClick={() => setOnlyFree((v) => !v)}>
+            Del juego
+          </Chip>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-border bg-surface">
+        <div className="mask-fade-r overflow-x-auto">
+          <table className="w-full min-w-[46rem] border-collapse">
+            <thead>
+              <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
+                <th scope="col" className="px-4 py-2 text-left">Jugador</th>
+                <th scope="col" className="px-3 py-2 text-right">Piden</th>
+                <th scope="col" className="px-3 py-2 text-right" title="Lo que piden menos lo que vale">
+                  Prima
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">7 días</th>
+                <th scope="col" className="px-3 py-2 text-right" title="Puntos de la temporada pasada por millón">
+                  Pts/M
+                </th>
+                <th scope="col" className="px-3 py-2 text-left">Vende</th>
+                <th scope="col" className="px-3 py-2 text-right">Cierra</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
+              {shown.map((r) => {
+                const bargain = r.discount < 0;
+                return (
+                  <tr
+                    key={r.playerId}
+                    className="transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:bg-surface-2/60"
+                  >
+                    <td className="max-w-[16rem] px-4 py-2.5">
+                      <PlayerCell
+                        nickname={r.nickname}
+                        positionId={r.positionId}
+                        playerStatus={r.playerStatus}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <Money value={r.salePrice} size="md" />
+                    </td>
+                    <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
+                      <span className={cn(bargain ? "text-success" : "text-muted-foreground")}>
+                        {bargain ? "−" : "+"}
+                        {fantasyEuros(Math.abs(r.discount))}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <Delta value={r.deltaWeek} />
+                    </td>
+                    <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                      {r.ppm > 0 ? r.ppm.toFixed(1) : "—"}
+                    </td>
+                    <td className="px-3 py-2.5 font-editorial text-xs text-muted-foreground">
+                      {r.sellerName ?? <span className="text-muted-foreground/60">el juego</span>}
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <span className="tabular inline-flex items-center gap-1 font-mono text-[0.62rem] text-muted-foreground">
+                        <Clock className="size-3" />
+                        {r.expiresAt ? formatCountdown(r.expiresAt - nowSec) : "—"}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="font-editorial text-sm text-muted-foreground">
+          Ningún jugador del mercado cumple ese filtro.
+        </p>
+      ) : (
+        <p className="font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
+          {shown.length} de {rows.length} en venta
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Chip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "rounded-full border px-2.5 py-1 font-mono text-[0.55rem] uppercase tracking-[0.15em] outline-none",
+        "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+        "focus-visible:ring-2 focus-visible:ring-accent",
+        active
+          ? "border-accent/60 bg-accent/10 text-accent"
+          : "border-border text-muted-foreground hover:border-border hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}

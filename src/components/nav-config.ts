@@ -122,7 +122,6 @@ export const navGroups: NavGroup[] = [
         eyebrow: "Disciplina",
         blurb:
           "Lo que hago todos los días. Marcar, ver la racha y ver las semanas flojas sin excusas.",
-        primary: true,
       },
       {
         href: "/objetivos",
@@ -192,6 +191,7 @@ export const navGroups: NavGroup[] = [
         eyebrow: "La liga",
         blurb:
           "La contabilidad de la liga de LaLiga Fantasy: quién tiene cuánto, qué se ha gastado en cada fichaje y qué cláusulas rivales están a punto de caer. La app oficial no recuerda nada de eso; aquí se archiva día a día.",
+        primary: true,
       },
     ],
   },

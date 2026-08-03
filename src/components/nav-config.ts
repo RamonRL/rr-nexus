@@ -81,10 +81,11 @@ export const navGroups: NavGroup[] = [
         label: "Gimnasio",
         icon: Dumbbell,
         colorVar: "--module-gimnasio",
-        status: "en-curso",
+        status: "activo",
         eyebrow: "Entrenamiento",
         blurb:
           "Rutinas, sesiones y series. El registro de cada entrenamiento y la progresión de carga por ejercicio, para saber si de verdad estoy subiendo o llevo tres meses en el mismo sitio.",
+        primary: true,
       },
       {
         href: "/nutricion",
@@ -105,7 +106,6 @@ export const navGroups: NavGroup[] = [
         eyebrow: "Constantes",
         blurb:
           "Peso, sueño, medidas y analíticas. Series largas en el tiempo, porque una medida aislada no dice nada y la tendencia lo dice todo.",
-        primary: true,
       },
     ],
   },

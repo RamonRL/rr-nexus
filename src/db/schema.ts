@@ -77,21 +77,154 @@ export const bodyMetrics = sqliteTable("body_metrics", {
   updatedAt: integer("updated_at").notNull().default(now),
 });
 
-/* ── Gimnasio ────────────────────────────────────────────────────────────── */
+/* ── Gimnasio ──────────────────────────────────────────────────────────────
+ *
+ * El módulo más grande del sistema, y el único pensado para usarse con el móvil
+ * en la mano, entre series. Eso explica dos decisiones que se repiten aquí:
+ *
+ * 1. **`clientId` en `workouts` y `workout_sets`.** Cada serie nace en el móvil
+ *    con un UUID propio, antes de que exista red. El servidor escribe con
+ *    `ON CONFLICT DO UPDATE` sobre ese id, así que reintentar una sincronización
+ *    es gratis y un doble toque no duplica. Es lo que permite entrenar sin
+ *    cobertura y subirlo después.
+ *
+ * 2. **Catálogo de ejercicios en vez de texto libre.** Sin `exercises` no hay
+ *    forma fiable de sumar volumen por grupo muscular ni de saber si un récord
+ *    de "Press banca" y otro de "press de banca" son el mismo. Las filas viejas
+ *    conservan su texto en `workout_sets.exercise`, así que nada se pierde.
+ */
+
+/** Qué músculo trabaja principalmente un ejercicio. */
+export const MUSCLE_GROUPS = [
+  "pecho",
+  "espalda",
+  "hombros",
+  "biceps",
+  "triceps",
+  "cuadriceps",
+  "femoral",
+  "gluteo",
+  "gemelo",
+  "core",
+  "antebrazo",
+] as const;
+
+/** Patrón de movimiento. Sirve para detectar desequilibrios empuje/tracción. */
+export const MOVEMENT_PATTERNS = [
+  "empuje-horizontal",
+  "empuje-vertical",
+  "traccion-horizontal",
+  "traccion-vertical",
+  "sentadilla",
+  "bisagra",
+  "zancada",
+  "aislamiento",
+  "core",
+] as const;
+
+export const EQUIPMENT = [
+  "barra",
+  "mancuernas",
+  "maquina",
+  "polea",
+  "peso-corporal",
+  "kettlebell",
+  "banda",
+] as const;
+
+/** Tipos de serie. El tipo decide si la serie cuenta para volumen y récords. */
+export const SET_KINDS = ["calentamiento", "efectiva", "fallo", "dropset"] as const;
+
+export const WORKOUT_STATUSES = ["en-curso", "terminada", "descartada"] as const;
+
+export const exercises = sqliteTable(
+  "exercises",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    muscleGroup: text("muscle_group", { enum: MUSCLE_GROUPS }).notNull(),
+    pattern: text("pattern", { enum: MOVEMENT_PATTERNS }).notNull(),
+    equipment: text("equipment", { enum: EQUIPMENT }).notNull(),
+    /**
+     * El peso registrado es lastre añadido, no la carga total. Sin esta bandera,
+     * unas dominadas a peso corporal se guardan como 0 kg y se pintan como un
+     * guion, que es el bug que tiene la página hoy.
+     */
+    isBodyweight: integer("is_bodyweight", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    /** Descanso sugerido en segundos. Un básico pesado no descansa como un curl. */
+    defaultRestSec: integer("default_rest_sec").notNull().default(120),
+    /** Dado de alta por el usuario, no venido del catálogo inicial. */
+    isCustom: integer("is_custom", { mode: "boolean" }).notNull().default(false),
+    /** Los ejercicios no se borran: el histórico tiene que seguir teniendo sentido. */
+    archivedAt: integer("archived_at"),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [index("exercises_muscle").on(t.muscleGroup)],
+);
+
+export const routines = sqliteTable("routines", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  notes: text("notes"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  archivedAt: integer("archived_at"),
+  createdAt: integer("created_at").notNull().default(now),
+});
+
+export const routineExercises = sqliteTable(
+  "routine_exercises",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    routineId: integer("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    exerciseId: integer("exercise_id")
+      .notNull()
+      .references(() => exercises.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    targetSets: integer("target_sets").notNull().default(3),
+    /**
+     * Rango de repeticiones objetivo. Es un rango y no un número porque la
+     * progresión consiste en subir de peso cuando cierras el extremo alto en
+     * todas las series.
+     */
+    targetRepsMin: integer("target_reps_min").notNull().default(8),
+    targetRepsMax: integer("target_reps_max").notNull().default(12),
+    restSec: integer("rest_sec"),
+    notes: text("notes"),
+  },
+  (t) => [uniqueIndex("routine_exercises_position").on(t.routineId, t.position)],
+);
 
 export const workouts = sqliteTable(
   "workouts",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+    /** UUID generado en el móvil. Permite crear la sesión sin red. */
+    clientId: text("client_id").unique(),
     date: text("date").notNull(),
-    /** Rutina de la que sale la sesión, si venía de una. */
+    routineId: integer("routine_id").references(() => routines.id, {
+      onDelete: "set null",
+    }),
+    /** Se conserva por las sesiones sembradas antes de existir `routines`. */
     routineSlug: text("routine_slug"),
     name: text("name").notNull(),
+    status: text("status", { enum: WORKOUT_STATUSES })
+      .notNull()
+      .default("terminada"),
+    /** Instantes reales, en epoch de segundos. */
+    startedAt: integer("started_at"),
+    finishedAt: integer("finished_at"),
+    /** Derivado de los instantes al cerrar; se guarda para no recalcularlo. */
     durationMin: integer("duration_min"),
     notes: text("notes"),
     createdAt: integer("created_at").notNull().default(now),
   },
-  (t) => [index("workouts_date").on(t.date)],
+  (t) => [index("workouts_date").on(t.date), index("workouts_status").on(t.status)],
 );
 
 export const workoutSets = sqliteTable(
@@ -101,14 +234,35 @@ export const workoutSets = sqliteTable(
     workoutId: integer("workout_id")
       .notNull()
       .references(() => workouts.id, { onDelete: "cascade" }),
+    /** UUID generado en el móvil; la clave de idempotencia de la sincronización. */
+    clientId: text("client_id"),
+    exerciseId: integer("exercise_id").references(() => exercises.id, {
+      onDelete: "set null",
+    }),
+    /** Nombre desnormalizado: sobrevive a que se archive el ejercicio. */
     exercise: text("exercise").notNull(),
     setIndex: integer("set_index").notNull(),
+    kind: text("kind", { enum: SET_KINDS }).notNull().default("efectiva"),
     reps: integer("reps"),
     weightKg: real("weight_kg"),
-    /** Esfuerzo percibido, 1–10. Sin esto la progresión de carga no dice nada. */
+    /** Tiempo bajo carga en segundos, si se cronometró la serie. */
+    loadSeconds: integer("load_seconds"),
+    /** Descanso *previo* a esta serie, en segundos. */
+    restSec: integer("rest_sec"),
+    /**
+     * Esfuerzo percibido, 1–10. La app no lo pide (decisión de producto), pero
+     * las sesiones sembradas lo traen y se muestra donde exista.
+     */
     rpe: real("rpe"),
+    note: text("note"),
+    completedAt: integer("completed_at"),
   },
-  (t) => [index("workout_sets_workout").on(t.workoutId)],
+  (t) => [
+    uniqueIndex("workout_sets_client").on(t.workoutId, t.clientId),
+    index("workout_sets_workout").on(t.workoutId),
+    // Para la progresión de carga de un ejercicio a lo largo del tiempo.
+    index("workout_sets_exercise").on(t.exerciseId, t.workoutId),
+  ],
 );
 
 /* ── Mente ───────────────────────────────────────────────────────────────── */

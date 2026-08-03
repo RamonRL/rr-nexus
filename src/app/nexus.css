@@ -136,4 +136,43 @@
       transition: none;
     }
   }
+
+  /* ── Zonas seguras ───────────────────────────────────────────────────────
+   * `viewport-fit=cover` ya está puesto en el layout, así que env() devuelve
+   * valores reales (59 px arriba y 34 px abajo en un iPhone 15 Plus). El `max()`
+   * garantiza un margen decente también donde no hay muesca. */
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  .pt-safe {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+  }
+
+  /* Sin retardo de doble toque y sin selección accidental de texto: en mitad de
+   * una serie, un long-press que selecciona el número es puro estorbo. */
+  .no-touch-delay {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* ── Modo focus de la sesión de gimnasio ───────────────────────────────────
+ * Mientras hay una sesión en curso, la app deja de comportarse como una web.
+ *
+ * El documento se fija y el scroll se delega a un contenedor interior. Es el
+ * único patrón que de verdad mata el "tirar para recargar" en una PWA instalada
+ * en iOS — `overscroll-behavior` por sí solo no siempre basta, y recargar la
+ * página de un manotazo a mitad de entrenamiento sería inaceptable.
+ *
+ * Va fuera de @layer utilities a propósito: tiene que ganar a las utilidades de
+ * layout que Tailwind aplique al body. */
+html.gym-focus,
+body.gym-focus {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }

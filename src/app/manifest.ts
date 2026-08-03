@@ -52,6 +52,9 @@ export default function manifest(): MetadataRoute.Manifest {
       },
     ],
     shortcuts: [
+      // El primero es el de entrenar: es el que se usa con prisa, de pie y en el
+      // gimnasio, y desde el atajo se llega en un toque en vez de tres.
+      { name: "Empezar sesión", short_name: "Entrenar", url: "/gimnasio/sesion" },
       { name: "Hábitos de hoy", short_name: "Hábitos", url: "/habitos" },
       { name: "Constantes", short_name: "Salud", url: "/salud" },
       { name: "Patrimonio", short_name: "Finanzas", url: "/finanzas" },

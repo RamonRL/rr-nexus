@@ -1,12 +1,20 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Pencil, Play } from "lucide-react";
+import { AnnualCalendar } from "@/components/gym/AnnualCalendar";
+import { VolumeByMuscle } from "@/components/gym/VolumeByMuscle";
 import { moduleByHref } from "@/components/nav-config";
-import { BoxscoreCard } from "@/components/patterns/BoxscoreCard";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { ModuleHeader } from "@/components/patterns/ModuleHeader";
 import { RoadmapEmptyState } from "@/components/patterns/RoadmapEmptyState";
 import { StatNumber } from "@/components/patterns/StatNumber";
-import { StatusPill } from "@/components/patterns/StatusPill";
-import { getRecentWorkouts } from "@/db/queries";
+import {
+  getGymSummary,
+  getPersonalRecords,
+  getRoutines,
+  getWorkoutHistory,
+} from "@/db/gym-queries";
+import { formatMinutes } from "@/lib/gym";
 import { daysBetween } from "@/lib/metrics";
 import { today } from "@/lib/today";
 
@@ -19,94 +27,211 @@ export const metadata: Metadata = {
 
 export default async function GimnasioPage() {
   const day = today();
-  const workouts = await getRecentWorkouts(8);
+  const [summary, history, records, routines] = await Promise.all([
+    getGymSummary(day),
+    getWorkoutHistory(12),
+    getPersonalRecords(),
+    getRoutines(),
+  ]);
 
-  const last30 = workouts.filter((w) => daysBetween(day, w.date) <= 30);
-  const totalVolume = workouts.reduce(
-    (sum, w) =>
-      sum + w.sets.reduce((s, set) => s + (set.reps ?? 0) * (set.weightKg ?? 0), 0),
-    0,
-  );
+  const hasData = summary.totalSessions > 0;
 
   return (
     <div className="flex flex-col gap-12">
-      <ModuleHeader item={MODULE} />
+      <ModuleHeader
+        item={MODULE}
+        actions={
+          <Link
+            href="/gimnasio/sesion"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 font-mono text-[0.62rem] uppercase tracking-[0.2em] text-primary-foreground shadow-accent outline-none transition-transform duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+          >
+            <Play className="size-3.5 fill-current" />
+            Empezar sesión
+          </Link>
+        }
+      />
 
-      {workouts.length === 0 ? (
+      {!hasData ? (
         <RoadmapEmptyState item={MODULE} planned={PLANNED} />
       ) : (
         <>
+          {/* ── Cifras ──────────────────────────────────────────────────── */}
           <section className="spotlight relative isolate overflow-hidden rounded-lg border border-border px-6 py-8 sm:px-8">
             <div className="halftone pointer-events-none absolute inset-0 -z-10 opacity-[0.04]" />
             <div className="flex flex-wrap items-end gap-x-14 gap-y-8">
               <StatNumber
-                value={last30.length}
+                value={summary.streakWeeks}
+                label="Semanas seguidas"
+                sub={
+                  summary.streakWeeks === 0
+                    ? "Con 3 sesiones cuenta la semana"
+                    : summary.streakWeeks === 1
+                      ? "1 semana cumpliendo"
+                      : `${summary.streakWeeks} semanas cumpliendo`
+                }
+                tone="accent"
+                glow={summary.streakWeeks >= 4}
+              />
+              <StatNumber
+                value={summary.sessions30d}
                 label="Sesiones · 30 días"
                 sub={
-                  last30.length >= 16
+                  summary.sessions30d >= 16
                     ? "Cuatro por semana, en objetivo"
                     : "Por debajo de cuatro por semana"
                 }
-                tone={last30.length >= 16 ? "success" : "accent"}
-                glow
+                tone={summary.sessions30d >= 16 ? "success" : "foreground"}
               />
               <StatNumber
-                value={`${Math.round(totalVolume / 1000)}t`}
-                label="Volumen registrado"
-                sub="Series por repeticiones por peso"
+                value={`${Math.round(summary.volume7d / 1000).toLocaleString("es-ES")} t`}
+                label="Volumen esta semana"
+                sub={volumeComparison(summary.volume7d, summary.volumePrev4wAvg)}
               />
-              <StatNumber
-                value={daysBetween(day, workouts[0].date)}
-                label="Días desde la última"
-                sub={workouts[0].name}
-              />
+              {summary.lastDate ? (
+                <StatNumber
+                  value={daysBetween(day, summary.lastDate)}
+                  label="Días desde la última"
+                  sub={summary.lastName ?? undefined}
+                />
+              ) : null}
             </div>
           </section>
 
+          {/* ── Rutinas ─────────────────────────────────────────────────── */}
+          {routines.length > 0 ? (
+            <section className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <Eyebrow>Rutinas</Eyebrow>
+                <Link
+                  href="/gimnasio/rutinas"
+                  className="inline-flex items-center gap-1.5 font-mono text-[0.58rem] uppercase tracking-[0.18em] text-muted-foreground outline-none transition-colors duration-150 hover:text-accent focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <Pencil className="size-3" />
+                  Editar rutinas
+                </Link>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {routines.map((routine) => (
+                  <Link
+                    key={routine.slug}
+                    href="/gimnasio/sesion"
+                    className="group flex flex-col gap-2 rounded-lg border border-border bg-surface p-4 outline-none transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xl leading-none">{routine.name}</span>
+                      <Play className="size-3.5 shrink-0 fill-current text-muted-foreground transition-colors duration-150 group-hover:text-accent" />
+                    </span>
+                    <span className="font-mono text-[0.52rem] uppercase tracking-[0.18em] text-muted-foreground">
+                      {routine.exercises.length} ejercicios
+                    </span>
+                    <span className="line-clamp-2 font-editorial text-xs text-muted-foreground">
+                      {routine.exercises.map((e) => e.name).join(" · ")}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {/* ── Calendario ──────────────────────────────────────────────── */}
+          <section className="flex flex-col gap-4">
+            <Eyebrow>Un año de asistencia</Eyebrow>
+            <p className="max-w-2xl font-editorial text-sm text-muted-foreground">
+              Cada cuadro es un día, y cuanto más oscuro, más tonelaje. Lo que hay
+              que mirar son los <strong className="font-semibold text-foreground">huecos</strong>:
+              una semana en blanco se ve aquí antes que en ningún número.
+            </p>
+            <div className="rounded-lg border border-border bg-surface p-4 sm:p-5">
+              <AnnualCalendar volumeByDate={summary.volumeByDate} today={day} />
+            </div>
+          </section>
+
+          {/* ── Volumen y récords ───────────────────────────────────────── */}
+          <div className="grid gap-10 lg:grid-cols-[1.1fr_1fr]">
+            <section className="flex flex-col gap-4">
+              <Eyebrow>Volumen por grupo muscular</Eyebrow>
+              <div className="rounded-lg border border-border bg-surface p-4 sm:p-5">
+                <VolumeByMuscle current={summary.muscleWeek} previous={summary.musclePrev} />
+              </div>
+            </section>
+
+            <section className="flex flex-col gap-4">
+              <Eyebrow>Récords personales</Eyebrow>
+              {records.length > 0 ? (
+                <div className="overflow-hidden rounded-lg border border-border bg-surface">
+                  <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-surface-2 px-4 py-2 font-mono text-[0.52rem] uppercase tracking-[0.2em] text-muted-foreground">
+                    <span>Ejercicio</span>
+                    <span className="w-20 text-right">Mejor serie</span>
+                    <span className="w-16 text-right">1RM est.</span>
+                  </div>
+                  <div className="divide-y divide-border/60">
+                    {records.slice(0, 10).map((r) => (
+                      <Link
+                        key={r.slug}
+                        href={`/gimnasio/ejercicios/${r.slug}`}
+                        className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-4 py-2.5 outline-none transition-colors duration-150 hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm text-foreground">{r.name}</span>
+                          <span className="font-mono text-[0.5rem] uppercase tracking-[0.18em] text-muted-foreground/70">
+                            {r.muscleGroup} · {r.records.bestWeight?.date}
+                          </span>
+                        </span>
+                        <span className="tabular w-20 text-right font-mono text-xs text-foreground">
+                          {r.records.bestWeight?.reps} × {formatKg(r.records.bestWeight?.weightKg)}
+                        </span>
+                        <span className="tabular w-16 text-right font-display text-base leading-none text-accent">
+                          {Math.round(r.records.bestE1rm?.value ?? 0)}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="font-editorial text-sm text-muted-foreground">
+                  Los récords aparecen en cuanto haya series con peso registradas.
+                </p>
+              )}
+            </section>
+          </div>
+
+          {/* ── Sesiones recientes ──────────────────────────────────────── */}
           <section className="flex flex-col gap-4">
             <Eyebrow>Últimas sesiones</Eyebrow>
-            <div className="grid gap-4 lg:grid-cols-2">
-              {workouts.map((workout) => (
-                <BoxscoreCard
-                  key={workout.id}
-                  code={`${workout.date} · ${workout.name}`}
-                  status={
-                    workout.durationMin ? (
-                      <StatusPill label={`${workout.durationMin} min`} tone="accent" />
-                    ) : null
-                  }
-                  bodyClassName="p-0"
-                >
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-dashed border-border/70 font-mono text-[0.52rem] uppercase tracking-[0.2em] text-muted-foreground">
-                        <th className="px-4 py-2 text-left font-normal">Ejercicio</th>
-                        <th className="w-14 px-2 py-2 text-right font-normal">Reps</th>
-                        <th className="w-16 px-2 py-2 text-right font-normal">Kg</th>
-                        <th className="w-14 px-4 py-2 text-right font-normal">RPE</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/40">
-                      {workout.sets.map((set) => (
-                        <tr key={set.id}>
-                          <td className="truncate px-4 py-1.5 text-sm text-foreground/85">
-                            {set.exercise}
-                          </td>
-                          <td className="tabular px-2 py-1.5 text-right font-mono text-xs text-muted-foreground">
-                            {set.reps ?? "—"}
-                          </td>
-                          <td className="tabular px-2 py-1.5 text-right font-mono text-xs text-foreground">
-                            {set.weightKg ? set.weightKg : "—"}
-                          </td>
-                          <td className="tabular px-4 py-1.5 text-right font-mono text-xs text-muted-foreground">
-                            {set.rpe ?? "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </BoxscoreCard>
-              ))}
+            <div className="overflow-hidden rounded-lg border border-border bg-surface">
+              <div className="grid grid-cols-[auto_1fr_auto_auto] gap-3 border-b border-border bg-surface-2 px-4 py-2 font-mono text-[0.52rem] uppercase tracking-[0.2em] text-muted-foreground">
+                <span className="w-20">Fecha</span>
+                <span>Sesión</span>
+                <span className="w-16 text-right">Series</span>
+                <span className="w-20 text-right">Volumen</span>
+              </div>
+              <div className="divide-y divide-border/60">
+                {history.map((w) => (
+                  <Link
+                    key={w.id}
+                    href={`/gimnasio/sesion/${w.id}`}
+                    className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 px-4 py-2.5 outline-none transition-colors duration-150 hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <span className="tabular w-20 font-mono text-[0.62rem] text-muted-foreground">
+                      {w.date.slice(5)}
+                    </span>
+                    <span className="min-w-0 truncate text-sm text-foreground">
+                      {w.name}
+                      {w.durationMin ? (
+                        <span className="ml-2 font-mono text-[0.55rem] uppercase tracking-[0.14em] text-muted-foreground/70">
+                          {formatMinutes(w.durationMin * 60)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="tabular w-16 text-right font-mono text-xs text-muted-foreground">
+                      {w.workingSets}
+                    </span>
+                    <span className="tabular w-20 text-right font-display text-base leading-none">
+                      {Math.round(w.volume / 1000).toLocaleString("es-ES")} t
+                    </span>
+                  </Link>
+                ))}
+              </div>
             </div>
           </section>
 
@@ -120,11 +245,23 @@ export default async function GimnasioPage() {
   );
 }
 
+function volumeComparison(current: number, previousAvg: number): string {
+  if (previousAvg <= 0) return "Primera semana con datos";
+  const delta = (current - previousAvg) / previousAvg;
+  if (Math.abs(delta) < 0.1) return "En línea con el mes anterior";
+  const pct = Math.abs(Math.round(delta * 100));
+  return delta > 0 ? `Un ${pct}% más que la media` : `Un ${pct}% menos que la media`;
+}
+
+function formatKg(weightKg?: number): string {
+  if (weightKg == null) return "—";
+  return `${String(Number(weightKg.toFixed(2))).replace(".", ",")} kg`;
+}
+
 const PLANNED = [
-  "Registrar la sesión desde el móvil, en el gimnasio y entre series",
-  "Rutinas guardadas que precarguen los ejercicios y el peso anterior",
-  "Progresión de carga por ejercicio, con su gráfica",
-  "Récords personales, y avisar cuando se bate uno",
-  "Cronómetro de descanso",
-  "Volumen semanal por grupo muscular",
+  "Editor de rutinas: crear, reordenar y ajustar series y reps",
+  "Notas por ejercicio, para recordar alturas de banco y agarres",
+  "Gráfica de volumen semanal a lo largo del año",
+  "Superseries y series descendentes con su propio flujo",
+  "Exportar el histórico a CSV",
 ];

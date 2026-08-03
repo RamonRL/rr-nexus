@@ -14,14 +14,18 @@
  * exactamente lo mismo, así que lo que se ve en pantalla es reproducible.
  */
 import { addDays, type IsoDate } from "../lib/metrics";
+import { EXERCISE_CATALOG, ROUTINE_CATALOG } from "./catalog";
 import { db } from "./index";
 import {
   activityLog,
   bodyMetrics,
+  exercises,
   goals,
   habitEntries,
   habits,
   journalEntries,
+  routineExercises,
+  routines,
   workouts,
   workoutSets,
 } from "./schema";
@@ -128,6 +132,9 @@ async function main() {
     // Orden importa: primero las tablas hijas.
     await db.delete(workoutSets);
     await db.delete(workouts);
+    await db.delete(routineExercises);
+    await db.delete(routines);
+    await db.delete(exercises);
     await db.delete(habitEntries);
     await db.delete(habits);
     await db.delete(bodyMetrics);
@@ -202,56 +209,206 @@ async function main() {
     await db.insert(bodyMetrics).values(weights.slice(i, i + 100));
   }
 
-  /* ── Gimnasio: dos sesiones recientes con sus series ───────────────────── */
-  const sessions = [
-    {
-      date: addDays(TODAY, -2),
-      name: "Empuje",
-      routineSlug: "empuje-traccion",
-      durationMin: 62,
-      sets: [
-        { exercise: "Press banca", reps: 8, weightKg: 72.5, rpe: 8 },
-        { exercise: "Press banca", reps: 8, weightKg: 72.5, rpe: 8.5 },
-        { exercise: "Press banca", reps: 7, weightKg: 72.5, rpe: 9.5 },
-        { exercise: "Press militar", reps: 10, weightKg: 42.5, rpe: 8 },
-        { exercise: "Fondos", reps: 12, weightKg: 0, rpe: 7.5 },
-      ],
-    },
-    {
-      date: addDays(TODAY, -4),
-      name: "Tracción",
-      routineSlug: "empuje-traccion",
-      durationMin: 58,
-      sets: [
-        { exercise: "Peso muerto", reps: 5, weightKg: 120, rpe: 8.5 },
-        { exercise: "Peso muerto", reps: 5, weightKg: 120, rpe: 9 },
-        { exercise: "Dominadas", reps: 9, weightKg: 0, rpe: 8 },
-        { exercise: "Remo con barra", reps: 10, weightKg: 60, rpe: 8 },
-      ],
-    },
-  ];
+  /* ── Gimnasio: catálogo, rutinas y diez semanas de historial ───────────── */
 
-  for (const session of sessions) {
-    const [row] = await db
-      .insert(workouts)
-      .values({
-        date: session.date,
-        name: session.name,
-        routineSlug: session.routineSlug,
-        durationMin: session.durationMin,
-      })
-      .returning({ id: workouts.id });
-
-    await db.insert(workoutSets).values(
-      session.sets.map((s, i) => ({
-        workoutId: row.id,
-        exercise: s.exercise,
-        setIndex: i + 1,
-        reps: s.reps,
-        weightKg: s.weightKg,
-        rpe: s.rpe,
+  // El catálogo de ejercicios. Es la base del módulo, no datos de ejemplo.
+  const insertedExercises = await db
+    .insert(exercises)
+    .values(
+      EXERCISE_CATALOG.map((e) => ({
+        slug: e.slug,
+        name: e.name,
+        muscleGroup: e.muscleGroup,
+        pattern: e.pattern,
+        equipment: e.equipment,
+        isBodyweight: e.isBodyweight ?? false,
+        defaultRestSec: e.restSec,
       })),
+    )
+    .returning({ id: exercises.id, slug: exercises.slug, name: exercises.name });
+
+  const exerciseBySlug = new Map(insertedExercises.map((e) => [e.slug, e]));
+
+  // Las rutinas de partida, con sus ejercicios en orden.
+  for (const [i, routine] of ROUTINE_CATALOG.entries()) {
+    const [row] = await db
+      .insert(routines)
+      .values({
+        slug: routine.slug,
+        name: routine.name,
+        notes: routine.notes,
+        sortOrder: i,
+      })
+      .returning({ id: routines.id });
+
+    await db.insert(routineExercises).values(
+      routine.exercises.map((re, position) => {
+        const exercise = exerciseBySlug.get(re.slug);
+        if (!exercise) throw new Error(`La rutina ${routine.slug} cita un ejercicio inexistente: ${re.slug}`);
+        return {
+          routineId: row.id,
+          exerciseId: exercise.id,
+          position,
+          targetSets: re.sets,
+          targetRepsMin: re.repsMin,
+          targetRepsMax: re.repsMax,
+        };
+      }),
     );
+  }
+
+  /**
+   * Historial. Sin unas semanas de datos no se puede juzgar si el calendario, la
+   * progresión y los récords funcionan — y una app de gimnasio recién sembrada
+   * que enseña todo a cero es imposible de diseñar a ciegas.
+   *
+   * Se generan diez semanas rotando Empuje → Tracción → Pierna, con sobrecarga
+   * progresiva por ejercicio, series de calentamiento en los básicos (que es lo
+   * que ejercita la regla de "el calentamiento no cuenta para volumen"), y una
+   * semana floja a propósito para que la racha no salga perfecta.
+   */
+  const HISTORY_WEEKS = 10;
+
+  /** Peso inicial y salto semanal por ejercicio. Los que no están son corporales. */
+  const LOAD_PROGRESSION: Record<string, { start: number; perWeek: number }> = {
+    "press-banca": { start: 62.5, perWeek: 1.1 },
+    "press-militar": { start: 37.5, perWeek: 0.6 },
+    "press-inclinado-mancuernas": { start: 24, perWeek: 0.5 },
+    "elevaciones-laterales": { start: 10, perWeek: 0.2 },
+    "extension-polea-cuerda": { start: 22.5, perWeek: 0.5 },
+    "peso-muerto": { start: 105, perWeek: 1.6 },
+    "remo-barra": { start: 55, perWeek: 0.9 },
+    "remo-polea-baja": { start: 50, perWeek: 0.8 },
+    "face-pull": { start: 20, perWeek: 0.4 },
+    "curl-barra": { start: 27.5, perWeek: 0.4 },
+    "curl-martillo": { start: 12, perWeek: 0.25 },
+    sentadilla: { start: 85, perWeek: 1.4 },
+    "peso-muerto-rumano": { start: 70, perWeek: 1.0 },
+    prensa: { start: 140, perWeek: 2.5 },
+    "curl-femoral-tumbado": { start: 40, perWeek: 0.7 },
+    "gemelos-de-pie": { start: 60, perWeek: 1.2 },
+  };
+
+  /** Redondeo a incrementos de 1,25 kg: es lo que hay en un gimnasio real. */
+  const toPlate = (kg: number) => Math.round(kg / 1.25) * 1.25;
+
+  const randGym = makeRandom(31337);
+  const rotation = ["empuje", "traccion", "pierna"] as const;
+  // Lunes, martes, jueves, viernes. 0 = lunes.
+  const trainingDays = [0, 1, 3, 4];
+
+  let rotationIndex = 0;
+  let sessionCount = 0;
+  let totalSets = 0;
+
+  for (let week = HISTORY_WEEKS - 1; week >= 0; week -= 1) {
+    // Una semana de descarga a propósito, para que la racha tenga un bache real.
+    const isDeload = week === 4;
+    const daysThisWeek = isDeload ? [0, 3] : trainingDays;
+
+    for (const dayOfWeek of daysThisWeek) {
+      const date = addDays(TODAY, -(week * 7) + dayOfWeek - 6);
+      // Nada en el futuro, y hoy se deja libre para poder estrenar una sesión.
+      if (date >= TODAY) continue;
+
+      const routineSlug = rotation[rotationIndex % rotation.length];
+      rotationIndex += 1;
+      const routine = ROUTINE_CATALOG.find((r) => r.slug === routineSlug);
+      if (!routine) continue;
+
+      const weeksIn = HISTORY_WEEKS - 1 - week;
+      // Sesión entre las 18:30 y las 19:15, de 55 a 75 minutos.
+      const startedAt =
+        Math.floor(new Date(`${date}T18:30:00Z`).getTime() / 1000) +
+        Math.round(randGym() * 45 * 60);
+      const durationMin = Math.round(55 + randGym() * 20);
+
+      const [row] = await db
+        .insert(workouts)
+        .values({
+          clientId: `seed-${date}-${routineSlug}`,
+          date,
+          routineSlug,
+          name: routine.name,
+          status: "terminada",
+          startedAt,
+          finishedAt: startedAt + durationMin * 60,
+          durationMin,
+          notes: isDeload ? "Semana de descarga." : null,
+        })
+        .returning({ id: workouts.id });
+
+      const rows: (typeof workoutSets.$inferInsert)[] = [];
+      let setIndex = 1;
+      let clock = startedAt;
+
+      for (const re of routine.exercises) {
+        const exercise = exerciseBySlug.get(re.slug);
+        if (!exercise) continue;
+
+        const progression = LOAD_PROGRESSION[re.slug];
+        const catalogEntry = EXERCISE_CATALOG.find((e) => e.slug === re.slug);
+        const isBodyweight = catalogEntry?.isBodyweight ?? false;
+
+        const working = progression
+          ? toPlate(
+              (progression.start + progression.perWeek * weeksIn) *
+                (isDeload ? 0.85 : 1),
+            )
+          : 0;
+
+        // Calentamiento solo en los pesados: dos series al 50% y al 75%.
+        const isHeavy = (progression?.start ?? 0) >= 60;
+        if (isHeavy && !isBodyweight) {
+          for (const ratio of [0.5, 0.75]) {
+            clock += 60;
+            rows.push({
+              workoutId: row.id,
+              clientId: `seed-${date}-${re.slug}-w${ratio}`,
+              exerciseId: exercise.id,
+              exercise: exercise.name,
+              setIndex: setIndex++,
+              kind: "calentamiento",
+              reps: ratio === 0.5 ? 8 : 5,
+              weightKg: toPlate(working * ratio),
+              restSec: 60,
+              completedAt: clock,
+            });
+          }
+        }
+
+        for (let s = 0; s < re.sets; s += 1) {
+          // Las últimas series caen alguna repetición: es lo que pasa de verdad.
+          const fatigue = s >= re.sets - 1 && randGym() > 0.45 ? 1 : 0;
+          const reps = Math.max(
+            re.repsMin,
+            re.repsMax - fatigue - (randGym() > 0.7 ? 1 : 0),
+          );
+          const rest = re.slug === "peso-muerto" || re.slug === "sentadilla" ? 210 : 120;
+          clock += rest + 45;
+          rows.push({
+            workoutId: row.id,
+            clientId: `seed-${date}-${re.slug}-${s}`,
+            exerciseId: exercise.id,
+            exercise: exercise.name,
+            setIndex: setIndex++,
+            kind: "efectiva",
+            reps,
+            weightKg: isBodyweight ? 0 : working,
+            // El tiempo bajo carga solo en algunas: es opcional serie a serie.
+            loadSeconds: randGym() > 0.6 ? Math.round(reps * 3.2 + randGym() * 6) : null,
+            restSec: rest,
+            completedAt: clock,
+          });
+        }
+      }
+
+      for (let i = 0; i < rows.length; i += 100) {
+        await db.insert(workoutSets).values(rows.slice(i, i + 100));
+      }
+      sessionCount += 1;
+      totalSets += rows.length;
+    }
   }
 
   /* ── Mente ─────────────────────────────────────────────────────────────── */
@@ -315,12 +472,15 @@ async function main() {
       `  hábitos           ${HABITS.length}`,
       `  marcas            ${entries.length} (${WINDOW_DAYS} días de historia)`,
       `  pesajes           ${weights.length}`,
-      `  entrenamientos    ${sessions.length}`,
+      `  ejercicios        ${EXERCISE_CATALOG.length}`,
+      `  rutinas           ${ROUTINE_CATALOG.length}`,
+      `  entrenamientos    ${sessionCount} (${HISTORY_WEEKS} semanas)`,
+      `  series            ${totalSets}`,
       `  entradas diario   2`,
       `  metas             3`,
       `  actividad         6`,
       "",
-      "[OK] Base sembrada. Hoy queda sin marcar a propósito.",
+      "[OK] Base sembrada. Hoy queda libre: sin hábitos marcados y sin sesión.",
     ].join("\n"),
   );
 }

@@ -8,6 +8,7 @@ import { ChevronsLeft, ChevronsRight, Menu, X } from "lucide-react";
 import hlogoImg from "@/assets/brand/hlogo.png";
 import logoImg from "@/assets/brand/logo.png";
 import { CommandPalette, openPalette } from "@/components/CommandPalette";
+import { SessionBanner } from "@/components/gym/SessionBanner";
 import {
   activeHref,
   allNavItems,
@@ -266,6 +267,9 @@ export function AppShell({
       {/* ── Columna principal ── */}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar pathname={pathname} username={username} onOpenMenu={() => openMenu()} />
+
+        {/* Sesión de gimnasio en curso: visible desde cualquier página. */}
+        <SessionBanner />
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 pb-28 sm:px-6 md:pb-14 lg:px-8">
           {children}

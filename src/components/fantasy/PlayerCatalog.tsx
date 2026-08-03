@@ -156,6 +156,7 @@ export function PlayerCatalog({ rows }: { rows: CatalogRow[] }) {
                   <td className="max-w-[16rem] px-4 py-2.5">
                     <span className="flex items-center gap-2">
                       <PlayerCell
+                        playerId={r.playerId}
                         nickname={r.nickname}
                         positionId={r.positionId}
                         playerStatus={r.playerStatus}

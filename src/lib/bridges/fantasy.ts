@@ -31,7 +31,15 @@ import type { BridgeResult } from "./result";
  * actividad, plantillas, mercado — va con el `id_token` como bearer.
  */
 
-const BASE = "https://fantasy-api.llt-services.com/api";
+const HOST = "https://fantasy-api.llt-services.com";
+
+/**
+ * El juego y las estadísticas son **dos backends distintos detrás del mismo
+ * host**: el juego cuelga de `/api` y las estadísticas de `/stats`, con rutas y
+ * formas de error propias. Colgar las estadísticas de `/api` devuelve un 404
+ * que parece un problema de permisos y no lo es.
+ */
+const BASE = `${HOST}/api`;
 
 /** 1 es LaLiga. El segmento existe porque la app sirve varias competiciones. */
 const COMPETITION_ID = process.env.FANTASY_COMPETITION_ID || "1";
@@ -246,6 +254,70 @@ export async function fetchPriceHistory(
         bids: p.bids != null ? num(p.bids) : null,
       })),
     };
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export type WeekPoints = {
+  playerId: string;
+  points: number;
+  teamId: string | null;
+};
+
+export type WeekStatsResult = BridgeResult<{
+  points: WeekPoints[];
+  /** Si algún partido de la jornada sigue sin terminar. */
+  live: boolean;
+}>;
+
+type RawMatch = {
+  matchState?: number;
+  local?: RawSide;
+  visitor?: RawSide;
+};
+type RawSide = {
+  id?: string | number;
+  players?: { id?: string | number; weekPoints?: number }[];
+};
+
+/**
+ * Puntos de cada jugador en una jornada.
+ *
+ * Vive en un backend distinto al resto (`/stats/`, no `/api/`) y es público.
+ * Devuelve los partidos de la jornada con la lista de jugadores de cada equipo
+ * y sus puntos; durante la pretemporada las listas llegan vacías, que es un
+ * estado legítimo y no un fallo.
+ *
+ * `matchState` 7 es partido terminado. Mientras alguno no lo esté, los puntos
+ * pueden cambiar, y por eso se devuelve `live`: una jornada en juego se puede
+ * enseñar, pero no se debe dar por definitiva.
+ */
+export async function fetchWeekStats(week: number): Promise<WeekStatsResult> {
+  try {
+    const raw = await publicGet<RawMatch[]>(
+      `${HOST}/stats/v1/competition/${COMPETITION_ID}/stats/week/${week}`,
+    );
+
+    const points: WeekPoints[] = [];
+    let live = false;
+
+    for (const match of raw) {
+      if (match.matchState != null && match.matchState !== 7) live = true;
+      for (const side of [match.local, match.visitor]) {
+        const teamId = side?.id != null ? String(side.id) : null;
+        for (const p of side?.players ?? []) {
+          if (p.id == null) continue;
+          points.push({
+            playerId: String(p.id),
+            points: num(p.weekPoints),
+            teamId,
+          });
+        }
+      }
+    }
+
+    return { ok: true, points, live };
   } catch (err) {
     return toFailure(err);
   }

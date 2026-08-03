@@ -454,8 +454,42 @@ export const fantasyMarket = sqliteTable(
     sellerTeamId: text("seller_team_id"),
     /** Epoch en segundos del cierre de la puja. */
     expiresAt: integer("expires_at"),
+    /**
+     * Pujas recibidas ese día. Es el único indicador de demanda que da el
+     * juego, y es efímero: al cerrar el mercado la puja desaparece y no queda
+     * rastro. Guardarlo permite ver, con el tiempo, que un precio sube porque
+     * hay gente peleándose por el jugador y no por azar.
+     */
+    bids: integer("bids"),
   },
   (t) => [uniqueIndex("fantasy_market_date_player").on(t.date, t.playerId)],
+);
+
+/**
+ * Puntos de cada jugador en cada jornada.
+ *
+ * El catálogo solo trae el acumulado y los puntos de la temporada pasada — que
+ * además faltan para casi doscientos jugadores, entre ellos los más caros. Sin
+ * esta tabla no hay forma de medir la forma reciente ni de calcular puntos por
+ * millón con datos de esta temporada.
+ *
+ * Se captura por jornada y es idempotente: recapturar una jornada ya cerrada
+ * reescribe los mismos valores.
+ */
+export const fantasyPoints = sqliteTable(
+  "fantasy_points",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    playerId: text("player_id").notNull(),
+    week: integer("week").notNull(),
+    points: integer("points").notNull().default(0),
+    /** Equipo de LaLiga con el que jugó, por si cambia a mitad de temporada. */
+    teamId: text("team_id"),
+  },
+  (t) => [
+    uniqueIndex("fantasy_points_player_week").on(t.playerId, t.week),
+    index("fantasy_points_week").on(t.week),
+  ],
 );
 
 /** Clasificación por jornada: puntos, posición y valor de plantilla. */

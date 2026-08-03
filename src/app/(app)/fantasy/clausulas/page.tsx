@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import { LockOpen } from "lucide-react";
+import { LockOpen, ShieldAlert } from "lucide-react";
 import { ClauseCountdown, FantasyEmpty, Money, PlayerCell } from "@/components/fantasy/bits";
+import { ClauseRisk } from "@/components/fantasy/ClauseRisk";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
-import { type ClauseRow, getFantasyClauses } from "@/db/fantasy-queries";
+import { type ClauseRow, getFantasyClauses, getFantasyRisk } from "@/db/fantasy-queries";
+import { nowSeconds } from "@/lib/today";
 import { fantasyEuros } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
 
@@ -13,7 +15,11 @@ export const metadata: Metadata = {
 };
 
 export default async function FantasyClausulasPage() {
-  const { rows, budget, date } = await getFantasyClauses();
+  const [{ rows, budget, date }, risk] = await Promise.all([
+    getFantasyClauses(),
+    getFantasyRisk(),
+  ]);
+  const now = nowSeconds();
 
   if (rows.length === 0) {
     return (
@@ -59,6 +65,14 @@ export default async function FantasyClausulasPage() {
             sub={date ? `Foto del ${formatDate(date)}` : undefined}
           />
         </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div className="flex items-center gap-3">
+          <ShieldAlert className="size-4 text-warning" />
+          <Eyebrow>Tu riesgo</Eyebrow>
+        </div>
+        <ClauseRisk risk={risk} now={now} />
       </section>
 
       {open.length > 0 ? (
@@ -147,7 +161,7 @@ function ClauseTable({
                         className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-success"
                       />
                     ) : null}
-                    <PlayerCell nickname={r.nickname} positionId={r.positionId} />
+                    <PlayerCell playerId={r.playerId} nickname={r.nickname} positionId={r.positionId} />
                   </td>
                   <td className="px-3 py-2.5 font-editorial text-xs text-muted-foreground">
                     {r.ownerName}

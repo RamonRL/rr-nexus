@@ -7,6 +7,7 @@ import {
   fantasyManagers,
   fantasyMarket,
   fantasyPlayers,
+  fantasyPoints,
   fantasyPrices,
   fantasySquads,
   fantasyStandings,
@@ -22,6 +23,7 @@ import {
   fetchPlayers,
   fetchPriceHistory,
   fetchStanding,
+  fetchWeekStats,
   fetchTeam,
 } from "@/lib/bridges/fantasy";
 import { ACTIVITY } from "@/lib/fantasy";
@@ -46,6 +48,7 @@ const DEFAULT_BUDGET = 100_000_000;
 const MAX_ACTIVITY_PAGES = 40;
 
 export type SyncKind =
+  | "points"
   | "managers"
   | "activity"
   | "players"
@@ -601,6 +604,9 @@ export async function syncMarket(leagueId: string): Promise<SyncOutcome> {
         // con la foto de plantillas del mismo día, que sí trae `playerMarket`.
         sellerTeamId: null,
         expiresAt: epoch(entry.expirationDate),
+        // La demanda del día. Desaparece al cerrar el mercado, así que si no se
+        // guarda aquí no queda rastro de por qué subió un precio.
+        bids: entry.numberOfBids ?? null,
       },
     ];
   });
@@ -614,6 +620,7 @@ export async function syncMarket(leagueId: string): Promise<SyncOutcome> {
         set: {
           salePrice: sql`excluded.sale_price`,
           expiresAt: sql`excluded.expires_at`,
+          bids: sql`excluded.bids`,
         },
       }),
   );
@@ -665,6 +672,46 @@ export async function syncStandings(leagueId: string): Promise<SyncOutcome> {
   return record({ kind: "standings", ok: true, rows: rows.length });
 }
 
+/* ── Puntos por jornada ──────────────────────────────────────────────────── */
+
+/**
+ * Puntos de una jornada. Público, así que no depende de la liga.
+ *
+ * Una jornada en juego se guarda igual: los puntos cambian mientras se juega y
+ * la siguiente captura los pisa. Lo que no se puede es dejar de capturarla y
+ * esperar a que termine, porque el endpoint sirve la jornada, no el histórico.
+ */
+export async function syncWeekPoints(week: number): Promise<SyncOutcome> {
+  const result = await fetchWeekStats(week);
+  if (!result.ok) {
+    return record({ kind: "points", ok: false, rows: 0, detail: result.reason });
+  }
+
+  const rows = result.points.map((p) => ({
+    playerId: p.playerId,
+    week,
+    points: p.points,
+    teamId: p.teamId,
+  }));
+
+  await inChunks(rows, (chunk) =>
+    db
+      .insert(fantasyPoints)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [fantasyPoints.playerId, fantasyPoints.week],
+        set: { points: sql`excluded.points`, teamId: sql`excluded.team_id` },
+      }),
+  );
+
+  return record({
+    kind: "points",
+    ok: true,
+    rows: rows.length,
+    detail: `jornada ${week}${result.live ? " · en juego" : ""}${rows.length === 0 ? " · sin jugar" : ""}`,
+  });
+}
+
 /* ── La captura completa ─────────────────────────────────────────────────── */
 
 /**
@@ -684,6 +731,20 @@ export async function syncFantasy(): Promise<SyncOutcome[]> {
     outcomes.push(...(await syncPlayersAndPrices()));
   } catch (err) {
     outcomes.push({ kind: "players", ok: false, rows: 0, detail: String(err) });
+  }
+
+  // Los puntos de la jornada en curso y de la anterior. La anterior se repite
+  // porque una jornada puede cerrarse con revisiones a posteriori, y capturarla
+  // una segunda vez cuesta una petición y evita quedarse con datos en vuelo.
+  try {
+    const week = await fetchCurrentWeek();
+    if (week.ok) {
+      const current = week.week.weekNumber;
+      outcomes.push(await syncWeekPoints(current));
+      if (current > 1) outcomes.push(await syncWeekPoints(current - 1));
+    }
+  } catch (err) {
+    outcomes.push({ kind: "points", ok: false, rows: 0, detail: String(err) });
   }
 
   if (!leagueId) {

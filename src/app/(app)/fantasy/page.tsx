@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { ActivityFeed } from "@/components/fantasy/ActivityFeed";
+import { ChangesDigest } from "@/components/fantasy/ChangesDigest";
 import { FantasyEmpty } from "@/components/fantasy/bits";
 import { ManagerLedger } from "@/components/fantasy/ManagerLedger";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
-import { getFantasyFeed, getFantasyLedger } from "@/db/fantasy-queries";
+import { getFantasyChanges, getFantasyFeed, getFantasyLedger } from "@/db/fantasy-queries";
 import { fetchCurrentWeek } from "@/lib/bridges/fantasy";
 import { fantasyEuros } from "@/lib/fantasy";
 import { daysUntil } from "@/lib/today";
@@ -15,11 +16,16 @@ export const metadata: Metadata = {
 };
 
 export default async function FantasyLigaPage() {
-  const [ledger, feed, week] = await Promise.all([
+  const [ledger, feed, week, changes] = await Promise.all([
     getFantasyLedger(),
     getFantasyFeed(60),
     fetchCurrentWeek(),
+    getFantasyChanges(),
   ]);
+
+  const hasChanges =
+    changes.risers.length + changes.fallers.length + changes.clauseRaises.length +
+    changes.newListings.length + changes.moves.length > 0;
 
   const leader = ledger.managers[0] ?? null;
   const richest = [...ledger.managers].sort((a, b) => b.cash - a.cash)[0] ?? null;
@@ -110,6 +116,18 @@ export default async function FantasyLigaPage() {
           <span className="tabular">100 M</span>.
         </p>
       </section>
+
+      {hasChanges ? (
+        <section className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <Eyebrow>Qué cambió</Eyebrow>
+            <p className="font-editorial text-xs text-muted-foreground">
+              Frente a la captura anterior
+            </p>
+          </div>
+          <ChangesDigest changes={changes} />
+        </section>
+      ) : null}
 
       <section className="flex flex-col gap-4">
         <Eyebrow>Movimientos · {feed.length}</Eyebrow>

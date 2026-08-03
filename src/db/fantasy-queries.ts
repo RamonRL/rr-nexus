@@ -1,11 +1,12 @@
 import "server-only";
-import { desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   fantasyActivity,
   fantasyManagers,
   fantasyMarket,
   fantasyPlayers,
+  fantasyPoints,
   fantasyPrices,
   fantasySquads,
   fantasyStandings,
@@ -585,5 +586,360 @@ export async function getFantasyPriceSeries(playerId: string) {
         .where(eq(fantasyPrices.playerId, playerId))
         .orderBy(fantasyPrices.date),
     [],
+  );
+}
+
+/* ── Ficha de jugador ────────────────────────────────────────────────────── */
+
+export type PlayerDetail = {
+  playerId: string;
+  nickname: string;
+  positionId: number;
+  playerStatus: string | null;
+  image: string | null;
+  lastSeasonPoints: number | null;
+  marketValue: number;
+  deltaDay: number;
+  deltaWeek: number;
+  /** Máximo y mínimo de toda la serie, para situar el precio de hoy. */
+  peak: number;
+  trough: number;
+  series: { date: string; marketValue: number }[];
+  weekPoints: { week: number; points: number }[];
+  ownerName: string | null;
+  ownerIsMe: boolean;
+  buyoutClause: number | null;
+  lockedUntil: number | null;
+  /** Si está hoy en el mercado, a cuánto y con cuántas pujas. */
+  listing: { salePrice: number | null; bids: number | null; expiresAt: number | null } | null;
+};
+
+export async function getFantasyPlayerDetail(
+  playerId: string,
+): Promise<PlayerDetail | null> {
+  return safe(
+    "playerDetail",
+    async () => {
+      const [player] = await db
+        .select()
+        .from(fantasyPlayers)
+        .where(eq(fantasyPlayers.playerId, playerId));
+      if (!player) return null;
+
+      const [series, points, prices, managers] = await Promise.all([
+        getFantasyPriceSeries(playerId),
+        db
+          .select({ week: fantasyPoints.week, points: fantasyPoints.points })
+          .from(fantasyPoints)
+          .where(eq(fantasyPoints.playerId, playerId))
+          .orderBy(fantasyPoints.week),
+        priceIndex(),
+        db.select().from(fantasyManagers),
+      ]);
+
+      const squadDate = await latestDate(fantasySquads);
+      const marketDate = await latestDate(fantasyMarket);
+
+      const owned = squadDate
+        ? (
+            await db
+              .select()
+              .from(fantasySquads)
+              .where(
+                and(eq(fantasySquads.date, squadDate), eq(fantasySquads.playerId, playerId)),
+              )
+          )[0]
+        : undefined;
+
+      const listed = marketDate
+        ? (
+            await db
+              .select()
+              .from(fantasyMarket)
+              .where(
+                and(eq(fantasyMarket.date, marketDate), eq(fantasyMarket.playerId, playerId)),
+              )
+          )[0]
+        : undefined;
+
+      const owner = owned ? managers.find((m) => m.teamId === owned.teamId) : undefined;
+      const price = prices.get(playerId);
+      const values = series.map((s) => s.marketValue);
+
+      return {
+        playerId,
+        nickname: player.nickname,
+        positionId: player.positionId,
+        playerStatus: player.playerStatus,
+        image: player.image,
+        lastSeasonPoints: player.lastSeasonPoints,
+        marketValue: price?.marketValue ?? values[values.length - 1] ?? 0,
+        deltaDay: price?.deltaDay ?? 0,
+        deltaWeek: price?.deltaWeek ?? 0,
+        peak: values.length ? Math.max(...values) : 0,
+        trough: values.length ? Math.min(...values) : 0,
+        series,
+        weekPoints: points,
+        ownerName: owner?.managerName ?? null,
+        ownerIsMe: owner?.isMe ?? false,
+        buyoutClause: owned?.buyoutClause ?? null,
+        lockedUntil: owned?.buyoutClauseLockedUntil ?? null,
+        listing: listed
+          ? { salePrice: listed.salePrice, bids: listed.bids, expiresAt: listed.expiresAt }
+          : null,
+      };
+    },
+    null,
+  );
+}
+
+/* ── Qué cambió desde ayer ───────────────────────────────────────────────── */
+
+export type ChangeRow = {
+  playerId: string;
+  nickname: string;
+  positionId: number;
+  detail: string;
+  amount: number;
+};
+
+export type ChangesView = {
+  from: string | null;
+  to: string | null;
+  risers: ChangeRow[];
+  fallers: ChangeRow[];
+  clauseRaises: ChangeRow[];
+  newListings: ChangeRow[];
+  moves: ChangeRow[];
+};
+
+const EMPTY_CHANGES: ChangesView = {
+  from: null,
+  to: null,
+  risers: [],
+  fallers: [],
+  clauseRaises: [],
+  newListings: [],
+  moves: [],
+};
+
+/**
+ * Lo que ha cambiado entre las dos últimas fotos.
+ *
+ * Guardar instantáneas diarias y no compararlas nunca sería desperdiciarlas: el
+ * valor de un archivo está en la diferencia. Esto contesta a la única pregunta
+ * que se hace uno al abrir la app por la mañana — qué ha pasado mientras no
+ * miraba.
+ */
+export async function getFantasyChanges(topN = 5): Promise<ChangesView> {
+  return safe(
+    "changes",
+    async () => {
+      const dates = await db
+        .selectDistinct({ date: fantasyPrices.date })
+        .from(fantasyPrices)
+        .orderBy(desc(fantasyPrices.date))
+        .limit(2);
+      if (dates.length < 2) return EMPTY_CHANGES;
+
+      const [to, from] = [dates[0].date, dates[1].date];
+
+      const [players, todayPrices, prevPrices] = await Promise.all([
+        db.select().from(fantasyPlayers),
+        db.select().from(fantasyPrices).where(eq(fantasyPrices.date, to)),
+        db.select().from(fantasyPrices).where(eq(fantasyPrices.date, from)),
+      ]);
+
+      const playerOf = new Map(players.map((p) => [p.playerId, p]));
+      const prevPrice = new Map(prevPrices.map((p) => [p.playerId, p.marketValue]));
+
+      const row = (playerId: string, detail: string, amount: number): ChangeRow[] => {
+        const p = playerOf.get(playerId);
+        if (!p) return [];
+        return [{ playerId, nickname: p.nickname, positionId: p.positionId, detail, amount }];
+      };
+
+      const moved = todayPrices
+        .flatMap((t) => {
+          const before = prevPrice.get(t.playerId);
+          if (before == null) return [];
+          const delta = t.marketValue - before;
+          return delta === 0 ? [] : [{ playerId: t.playerId, delta }];
+        })
+        .sort((a, b) => b.delta - a.delta);
+
+      const risers = moved.slice(0, topN).flatMap((m) => row(m.playerId, "sube", m.delta));
+      const fallers = moved
+        .slice(-topN)
+        .reverse()
+        .flatMap((m) => row(m.playerId, "baja", m.delta));
+
+      // Las plantillas y el mercado pueden tener fechas distintas de los
+      // precios, así que se comparan contra sus propias dos últimas fotos.
+      const squadDates = await db
+        .selectDistinct({ date: fantasySquads.date })
+        .from(fantasySquads)
+        .orderBy(desc(fantasySquads.date))
+        .limit(2);
+
+      const clauseRaises: ChangeRow[] = [];
+      const moves: ChangeRow[] = [];
+
+      if (squadDates.length === 2) {
+        const [sqTo, sqFrom] = [squadDates[0].date, squadDates[1].date];
+        const [now_, before] = await Promise.all([
+          db.select().from(fantasySquads).where(eq(fantasySquads.date, sqTo)),
+          db.select().from(fantasySquads).where(eq(fantasySquads.date, sqFrom)),
+        ]);
+        const managers = await db.select().from(fantasyManagers);
+        const nameOf = new Map(managers.map((m) => [m.teamId, m.managerName]));
+        const beforeOf = new Map(before.map((s) => [s.playerId, s]));
+
+        for (const s of now_) {
+          const prev = beforeOf.get(s.playerId);
+          if (!prev) continue;
+          if (s.buyoutClause != null && prev.buyoutClause != null && s.buyoutClause !== prev.buyoutClause) {
+            clauseRaises.push(
+              ...row(
+                s.playerId,
+                `${nameOf.get(s.teamId) ?? "alguien"} subió su cláusula`,
+                s.buyoutClause - prev.buyoutClause,
+              ),
+            );
+          }
+          if (s.teamId !== prev.teamId) {
+            moves.push(
+              ...row(
+                s.playerId,
+                `${nameOf.get(prev.teamId) ?? "?"} → ${nameOf.get(s.teamId) ?? "?"}`,
+                0,
+              ),
+            );
+          }
+        }
+      }
+
+      const marketDates = await db
+        .selectDistinct({ date: fantasyMarket.date })
+        .from(fantasyMarket)
+        .orderBy(desc(fantasyMarket.date))
+        .limit(2);
+
+      const newListings: ChangeRow[] = [];
+      if (marketDates.length === 2) {
+        const [mkTo, mkFrom] = [marketDates[0].date, marketDates[1].date];
+        const [now_, before] = await Promise.all([
+          db.select().from(fantasyMarket).where(eq(fantasyMarket.date, mkTo)),
+          db.select().from(fantasyMarket).where(eq(fantasyMarket.date, mkFrom)),
+        ]);
+        const seen = new Set(before.map((m) => m.playerId));
+        for (const m of now_) {
+          if (!seen.has(m.playerId)) {
+            newListings.push(...row(m.playerId, "sale al mercado", m.salePrice ?? 0));
+          }
+        }
+      }
+
+      clauseRaises.sort((a, b) => b.amount - a.amount);
+
+      return { from, to, risers, fallers, clauseRaises, newListings, moves };
+    },
+    EMPTY_CHANGES,
+  );
+}
+
+/* ── Radar defensivo ─────────────────────────────────────────────────────── */
+
+export type ExposedPlayer = {
+  playerId: string;
+  nickname: string;
+  positionId: number;
+  buyoutClause: number;
+  marketValue: number;
+  /** Cuánto se lleva el rival de más sobre lo que pagaría en el mercado. */
+  premium: number;
+  lockedUntil: number | null;
+  unlocked: boolean;
+  /** Mánagers rivales con caja suficiente para pagar esa cláusula. */
+  threats: string[];
+};
+
+export type RiskView = {
+  players: ExposedPlayer[];
+  /** Rival con más caja, que es el que más miedo debe dar. */
+  richestRival: { name: string; cash: number } | null;
+  date: string | null;
+};
+
+/**
+ * Quién puede llevarse a tus jugadores y con cuánto dinero.
+ *
+ * Es la mitad defensiva del módulo, y solo es posible porque la caja de los
+ * rivales está reconstruida: la app oficial no la enseña, así que nadie más en
+ * la liga puede hacer esta cuenta.
+ */
+export async function getFantasyRisk(): Promise<RiskView> {
+  return safe(
+    "risk",
+    async () => {
+      const date = await latestDate(fantasySquads);
+      if (!date) return { players: [], richestRival: null, date: null };
+
+      const [ledger, squad, players, prices] = await Promise.all([
+        getFantasyLedger(),
+        db.select().from(fantasySquads).where(eq(fantasySquads.date, date)),
+        db.select().from(fantasyPlayers),
+        priceIndex(),
+      ]);
+
+      const myTeamId = ledger.myTeamId;
+      if (!myTeamId) return { players: [], richestRival: null, date };
+
+      const rivals = ledger.managers
+        .filter((m) => m.teamId !== myTeamId)
+        .sort((a, b) => b.cash - a.cash);
+      const playerOf = new Map(players.map((p) => [p.playerId, p]));
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      const mine = squad.filter((s) => s.teamId === myTeamId && s.buyoutClause != null);
+
+      const rows: ExposedPlayer[] = mine.flatMap((s) => {
+        const p = playerOf.get(s.playerId);
+        if (!p) return [];
+        const clause = s.buyoutClause as number;
+        const marketValue = prices.get(s.playerId)?.marketValue ?? 0;
+        const locked = s.buyoutClauseLockedUntil != null && s.buyoutClauseLockedUntil > nowSec;
+        return [
+          {
+            playerId: s.playerId,
+            nickname: p.nickname,
+            positionId: p.positionId,
+            buyoutClause: clause,
+            marketValue,
+            premium: marketValue ? clause - marketValue : 0,
+            lockedUntil: s.buyoutClauseLockedUntil,
+            unlocked: !locked,
+            threats: rivals.filter((r) => r.cash >= clause).map((r) => r.managerName),
+          },
+        ];
+      });
+
+      // Los que más peligro corren primero: primero por número de amenazas y
+      // luego por cláusula barata, que es lo que abarata el asalto.
+      rows.sort(
+        (a, b) =>
+          Number(b.unlocked) - Number(a.unlocked) ||
+          b.threats.length - a.threats.length ||
+          a.buyoutClause - b.buyoutClause,
+      );
+
+      const richest = rivals[0];
+      return {
+        players: rows,
+        richestRival: richest ? { name: richest.managerName, cash: richest.cash } : null,
+        date,
+      };
+    },
+    { players: [], richestRival: null, date: null },
   );
 }

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 import { fantasyEuros, formatCountdown } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
@@ -92,13 +93,21 @@ export function Delta({
   );
 }
 
-/** Nombre del jugador con su posición y, si está tocado, el aviso. */
+/**
+ * Nombre del jugador con su posición y, si está tocado, el aviso.
+ *
+ * Con `playerId` el nombre lleva a su ficha. Va aquí y no en cada tabla para
+ * que el enlace exista en las cuatro por igual: una celda que en una pantalla
+ * es pinchable y en otra no es peor que ninguna.
+ */
 export function PlayerCell({
+  playerId,
   nickname,
   positionId,
   playerStatus,
   className,
 }: {
+  playerId?: string;
   nickname: string;
   positionId: number;
   playerStatus?: string | null;
@@ -108,7 +117,16 @@ export function PlayerCell({
   return (
     <span className={cn("flex min-w-0 items-center gap-2", className)}>
       <PositionChip positionId={positionId} />
-      <span className="truncate font-editorial text-sm">{nickname}</span>
+      {playerId ? (
+        <Link
+          href={`/fantasy/jugadores/${playerId}`}
+          className="truncate font-editorial text-sm outline-none transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:text-accent focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {nickname}
+        </Link>
+      ) : (
+        <span className="truncate font-editorial text-sm">{nickname}</span>
+      )}
       {injured ? (
         <span
           title={playerStatus ?? undefined}

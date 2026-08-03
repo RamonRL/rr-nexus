@@ -123,6 +123,7 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
                   >
                     <td className="max-w-[16rem] px-4 py-2.5">
                       <PlayerCell
+                        playerId={r.playerId}
                         nickname={r.nickname}
                         positionId={r.positionId}
                         playerStatus={r.playerStatus}

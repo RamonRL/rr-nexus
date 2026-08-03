@@ -125,6 +125,7 @@ function Squad({ squad, now }: { squad: SquadView; now: number }) {
                   >
                     <td className="max-w-[15rem] px-4 py-2.5">
                       <PlayerCell
+                        playerId={p.playerId}
                         nickname={p.nickname}
                         positionId={p.positionId}
                         playerStatus={p.playerStatus}

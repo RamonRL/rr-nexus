@@ -61,6 +61,27 @@ export type SyncOutcome = {
   detail?: string;
 };
 
+/**
+ * Cuántas filas van en cada `INSERT`.
+ *
+ * Esto no es una micro-optimización, es la diferencia entre funcionar y no
+ * funcionar: en local la base es un fichero y da igual escribir de una en una,
+ * pero en producción es Turso y **cada sentencia es un viaje de red**. Insertar
+ * los 688 jugadores uno a uno agotaba el minuto que aguanta una función de
+ * Vercel; en lotes de cien son siete sentencias.
+ *
+ * Cien filas por sentencia deja el número de parámetros muy por debajo del tope
+ * de SQLite aun con las tablas más anchas.
+ */
+const CHUNK = 100;
+
+/** Parte una lista en lotes y los ejecuta en orden. */
+async function inChunks<T>(rows: T[], run: (chunk: T[]) => Promise<unknown>): Promise<void> {
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    await run(rows.slice(i, i + CHUNK));
+  }
+}
+
 /** Epoch en segundos de una fecha ISO del API. `null` si no la hay. */
 function epoch(iso: string | null | undefined): number | null {
   if (!iso) return null;
@@ -346,50 +367,52 @@ export async function syncPlayersAndPrices(): Promise<SyncOutcome[]> {
   }
 
   const date = today();
-  let players = 0;
-  let prices = 0;
 
-  for (const p of result.players) {
-    await db
+  const playerRows = result.players.map((p) => ({
+    playerId: p.playerId,
+    nickname: p.nickname,
+    positionId: p.positionId,
+    teamId: p.teamId,
+    image: p.image,
+    playerStatus: p.playerStatus,
+    lastSeasonPoints: p.lastSeasonPoints,
+  }));
+
+  await inChunks(playerRows, (chunk) =>
+    db
       .insert(fantasyPlayers)
-      .values({
-        playerId: p.playerId,
-        nickname: p.nickname,
-        positionId: p.positionId,
-        teamId: p.teamId,
-        image: p.image,
-        playerStatus: p.playerStatus,
-        lastSeasonPoints: p.lastSeasonPoints,
-      })
+      .values(chunk)
       .onConflictDoUpdate({
         target: fantasyPlayers.playerId,
         set: {
-          nickname: p.nickname,
-          positionId: p.positionId,
-          teamId: p.teamId,
-          image: p.image,
-          playerStatus: p.playerStatus,
-          lastSeasonPoints: p.lastSeasonPoints,
-          updatedAt: Math.floor(Date.now() / 1000),
+          nickname: sql`excluded.nickname`,
+          positionId: sql`excluded.position_id`,
+          teamId: sql`excluded.team_id`,
+          image: sql`excluded.image`,
+          playerStatus: sql`excluded.player_status`,
+          lastSeasonPoints: sql`excluded.last_season_points`,
+          updatedAt: sql`(unixepoch())`,
         },
-      });
-    players += 1;
+      }),
+  );
 
-    if (p.marketValue > 0) {
-      await db
-        .insert(fantasyPrices)
-        .values({ playerId: p.playerId, date, marketValue: p.marketValue, bids: null })
-        .onConflictDoUpdate({
-          target: [fantasyPrices.playerId, fantasyPrices.date],
-          set: { marketValue: p.marketValue },
-        });
-      prices += 1;
-    }
-  }
+  const priceRows = result.players
+    .filter((p) => p.marketValue > 0)
+    .map((p) => ({ playerId: p.playerId, date, marketValue: p.marketValue, bids: null }));
+
+  await inChunks(priceRows, (chunk) =>
+    db
+      .insert(fantasyPrices)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [fantasyPrices.playerId, fantasyPrices.date],
+        set: { marketValue: sql`excluded.market_value` },
+      }),
+  );
 
   return [
-    await record({ kind: "players", ok: true, rows: players }),
-    await record({ kind: "prices", ok: true, rows: prices }),
+    await record({ kind: "players", ok: true, rows: playerRows.length }),
+    await record({ kind: "prices", ok: true, rows: priceRows.length }),
   ];
 }
 
@@ -440,27 +463,29 @@ export async function backfillPriceHistory({
       })),
     );
 
-    for (const { playerId, result } of results) {
+    const points = results.flatMap(({ playerId, result }) => {
       if (!result.ok) {
         failed += 1;
-        continue;
+        return [];
       }
-      for (const point of result.history) {
-        await db
-          .insert(fantasyPrices)
-          .values({
-            playerId,
-            date: point.date,
-            marketValue: point.marketValue,
-            bids: point.bids,
-          })
-          .onConflictDoUpdate({
-            target: [fantasyPrices.playerId, fantasyPrices.date],
-            set: { marketValue: point.marketValue, bids: point.bids },
-          });
-        rows += 1;
-      }
-    }
+      return result.history.map((point) => ({
+        playerId,
+        date: point.date,
+        marketValue: point.marketValue,
+        bids: point.bids,
+      }));
+    });
+
+    await inChunks(points, (chunk) =>
+      db
+        .insert(fantasyPrices)
+        .values(chunk)
+        .onConflictDoUpdate({
+          target: [fantasyPrices.playerId, fantasyPrices.date],
+          set: { marketValue: sql`excluded.market_value`, bids: sql`excluded.bids` },
+        }),
+    );
+    rows += points.length;
   }
 
   const nextOffset = end < all.length ? end : null;
@@ -501,41 +526,49 @@ export async function syncSquads(leagueId: string): Promise<SyncOutcome> {
   }
 
   const date = today();
-  let rows = 0;
   const failed: string[] = [];
+  const squadRows: (typeof fantasySquads.$inferInsert)[] = [];
 
-  for (const m of managers) {
-    const result = await fetchTeam(leagueId, m.teamId);
+  // Las plantillas se piden en paralelo: son una petición por participante y
+  // encadenarlas era la mitad del tiempo de la captura.
+  const teams = await Promise.all(
+    managers.map(async (m) => ({ manager: m, result: await fetchTeam(leagueId, m.teamId) })),
+  );
+
+  for (const { manager, result } of teams) {
     if (!result.ok) {
       // Un equipo que falla no puede tumbar la captura de los demás.
-      failed.push(m.managerName);
+      failed.push(manager.managerName);
       continue;
     }
-
     for (const p of result.team.players ?? []) {
       const playerId = p.playerMaster?.id;
       if (!playerId) continue;
-
-      await db
-        .insert(fantasySquads)
-        .values({
-          date,
-          playerId: String(playerId),
-          teamId: m.teamId,
-          buyoutClause: p.buyoutClause ?? null,
-          buyoutClauseLockedUntil: epoch(p.buyoutClauseLockedEndTime),
-        })
-        .onConflictDoUpdate({
-          target: [fantasySquads.date, fantasySquads.playerId],
-          set: {
-            teamId: m.teamId,
-            buyoutClause: p.buyoutClause ?? null,
-            buyoutClauseLockedUntil: epoch(p.buyoutClauseLockedEndTime),
-          },
-        });
-      rows += 1;
+      squadRows.push({
+        date,
+        playerId: String(playerId),
+        teamId: manager.teamId,
+        buyoutClause: p.buyoutClause ?? null,
+        buyoutClauseLockedUntil: epoch(p.buyoutClauseLockedEndTime),
+      });
     }
   }
+
+  await inChunks(squadRows, (chunk) =>
+    db
+      .insert(fantasySquads)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [fantasySquads.date, fantasySquads.playerId],
+        set: {
+          teamId: sql`excluded.team_id`,
+          buyoutClause: sql`excluded.buyout_clause`,
+          buyoutClauseLockedUntil: sql`excluded.buyout_clause_locked_until`,
+        },
+      }),
+  );
+
+  const rows = squadRows.length;
 
   return record({
     kind: "squads",
@@ -554,15 +587,12 @@ export async function syncMarket(leagueId: string): Promise<SyncOutcome> {
   }
 
   const date = today();
-  let rows = 0;
 
-  for (const entry of result.market) {
+  const marketRows = result.market.flatMap((entry) => {
     const playerId = entry.playerMaster?.id;
-    if (!playerId) continue;
-
-    await db
-      .insert(fantasyMarket)
-      .values({
+    if (!playerId) return [];
+    return [
+      {
         date,
         playerId: String(playerId),
         salePrice: entry.salePrice ?? null,
@@ -571,18 +601,24 @@ export async function syncMarket(leagueId: string): Promise<SyncOutcome> {
         // con la foto de plantillas del mismo día, que sí trae `playerMarket`.
         sellerTeamId: null,
         expiresAt: epoch(entry.expirationDate),
-      })
+      },
+    ];
+  });
+
+  await inChunks(marketRows, (chunk) =>
+    db
+      .insert(fantasyMarket)
+      .values(chunk)
       .onConflictDoUpdate({
         target: [fantasyMarket.date, fantasyMarket.playerId],
         set: {
-          salePrice: entry.salePrice ?? null,
-          expiresAt: epoch(entry.expirationDate),
+          salePrice: sql`excluded.sale_price`,
+          expiresAt: sql`excluded.expires_at`,
         },
-      });
-    rows += 1;
-  }
+      }),
+  );
 
-  return record({ kind: "market", ok: true, rows });
+  return record({ kind: "market", ok: true, rows: marketRows.length });
 }
 
 /* ── Clasificación ───────────────────────────────────────────────────────── */
@@ -597,31 +633,36 @@ export async function syncStandings(leagueId: string): Promise<SyncOutcome> {
   }
 
   const weekNumber = week.ok ? week.week.weekNumber : 0;
-  let rows = 0;
 
-  for (const row of standing.standing) {
-    if (!row.team?.id) continue;
-    await db
+  const rows = standing.standing.flatMap((row) =>
+    row.team?.id
+      ? [
+          {
+            week: weekNumber,
+            teamId: String(row.team.id),
+            position: row.position ?? null,
+            points: row.points ?? null,
+            teamValue: row.team.teamValue ?? null,
+          },
+        ]
+      : [],
+  );
+
+  await inChunks(rows, (chunk) =>
+    db
       .insert(fantasyStandings)
-      .values({
-        week: weekNumber,
-        teamId: String(row.team.id),
-        position: row.position ?? null,
-        points: row.points ?? null,
-        teamValue: row.team.teamValue ?? null,
-      })
+      .values(chunk)
       .onConflictDoUpdate({
         target: [fantasyStandings.week, fantasyStandings.teamId],
         set: {
-          position: row.position ?? null,
-          points: row.points ?? null,
-          teamValue: row.team.teamValue ?? null,
+          position: sql`excluded.position`,
+          points: sql`excluded.points`,
+          teamValue: sql`excluded.team_value`,
         },
-      });
-    rows += 1;
-  }
+      }),
+  );
 
-  return record({ kind: "standings", ok: true, rows });
+  return record({ kind: "standings", ok: true, rows: rows.length });
 }
 
 /* ── La captura completa ─────────────────────────────────────────────────── */

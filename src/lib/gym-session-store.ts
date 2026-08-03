@@ -291,6 +291,18 @@ export function replaceExercise(index: number, replacement: PlannedExercise): vo
   commit({ ...state, plan }, { sync: false });
 }
 
+/**
+ * Refleja en el plan local la nota que se acaba de guardar en el servidor, para
+ * verla al instante sin recargar la pantalla.
+ */
+export function setExerciseNotes(exerciseId: number, notes: string | null): void {
+  if (!state) return;
+  const plan = state.plan.map((p) =>
+    p.exerciseId === exerciseId ? { ...p, notes } : p,
+  );
+  commit({ ...state, plan }, { sync: false });
+}
+
 /** Mueve un ejercicio en el orden del plan, arrastrando el índice actual. */
 export function moveExercise(index: number, delta: number): void {
   if (!state) return;

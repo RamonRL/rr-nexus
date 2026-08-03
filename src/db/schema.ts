@@ -156,6 +156,12 @@ export const exercises = sqliteTable(
       .default(false),
     /** Descanso sugerido en segundos. Un básico pesado no descansa como un curl. */
     defaultRestSec: integer("default_rest_sec").notNull().default(120),
+    /**
+     * Notas de puesta a punto: altura del banco, agarre, número de la polea.
+     * Van en el ejercicio y no en la serie porque son constantes entre sesiones —
+     * es justo lo que uno no recuerda al volver dos semanas después.
+     */
+    notes: text("notes"),
     /** Dado de alta por el usuario, no venido del catálogo inicial. */
     isCustom: integer("is_custom", { mode: "boolean" }).notNull().default(false),
     /** Los ejercicios no se borran: el histórico tiene que seguir teniendo sentido. */

@@ -52,6 +52,14 @@ export default async function EjercicioPage({
           {exercise.muscleGroup} · {exercise.pattern.replace("-", " ")} ·{" "}
           {exercise.equipment.replace("-", " ")}
         </p>
+
+        {/* La nota de puesta a punto. Se edita durante la sesión, que es cuando
+            se descubre que el banco iba en el 4 y no en el 3. */}
+        {exercise.notes ? (
+          <p className="mt-4 max-w-xl border-l-2 border-border pl-4 font-editorial text-sm text-muted-foreground">
+            {exercise.notes}
+          </p>
+        ) : null}
       </div>
 
       {sessions.length === 0 ? (

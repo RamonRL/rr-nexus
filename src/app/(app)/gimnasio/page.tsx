@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Pencil, Play } from "lucide-react";
-import { AnnualCalendar } from "@/components/gym/AnnualCalendar";
+import { MonthCalendar } from "@/components/gym/MonthCalendar";
 import { VolumeByMuscle } from "@/components/gym/VolumeByMuscle";
+import { WeeklyVolume } from "@/components/gym/WeeklyVolume";
 import { moduleByHref } from "@/components/nav-config";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { ModuleHeader } from "@/components/patterns/ModuleHeader";
@@ -83,7 +84,7 @@ export default async function GimnasioPage() {
                 tone={summary.sessions30d >= 16 ? "success" : "foreground"}
               />
               <StatNumber
-                value={`${Math.round(summary.volume7d / 1000).toLocaleString("es-ES")} t`}
+                value={formatTonnage(summary.volume7d)}
                 label="Volumen esta semana"
                 sub={volumeComparison(summary.volume7d, summary.volumePrev4wAvg)}
               />
@@ -133,18 +134,74 @@ export default async function GimnasioPage() {
             </section>
           ) : null}
 
-          {/* ── Calendario ──────────────────────────────────────────────── */}
+          {/* ── Últimas sesiones ────────────────────────────────────────── */}
           <section className="flex flex-col gap-4">
-            <Eyebrow>Un año de asistencia</Eyebrow>
-            <p className="max-w-2xl font-editorial text-sm text-muted-foreground">
-              Cada cuadro es un día, y cuanto más oscuro, más tonelaje. Lo que hay
-              que mirar son los <strong className="font-semibold text-foreground">huecos</strong>:
-              una semana en blanco se ve aquí antes que en ningún número.
-            </p>
-            <div className="rounded-lg border border-border bg-surface p-4 sm:p-5">
-              <AnnualCalendar volumeByDate={summary.volumeByDate} today={day} />
-            </div>
+            <Eyebrow>Últimas sesiones</Eyebrow>
+            {history.length > 0 ? (
+              <div className="overflow-hidden rounded-lg border border-border bg-surface">
+                <div className="grid grid-cols-[auto_1fr_auto_auto] gap-3 border-b border-border bg-surface-2 px-4 py-2 font-mono text-[0.52rem] uppercase tracking-[0.2em] text-muted-foreground">
+                  <span className="w-20">Fecha</span>
+                  <span>Sesión</span>
+                  <span className="w-16 text-right">Series</span>
+                  <span className="w-20 text-right">Volumen</span>
+                </div>
+                <div className="divide-y divide-border/60">
+                  {history.map((w) => (
+                    <Link
+                      key={w.id}
+                      href={`/gimnasio/sesion/${w.id}`}
+                      className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 px-4 py-2.5 outline-none transition-colors duration-150 hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <span className="tabular w-20 font-mono text-[0.62rem] text-muted-foreground">
+                        {w.date.slice(5)}
+                      </span>
+                      <span className="min-w-0 truncate text-sm text-foreground">
+                        {w.name}
+                        {w.durationMin ? (
+                          <span className="ml-2 font-mono text-[0.55rem] uppercase tracking-[0.14em] text-muted-foreground/70">
+                            {formatMinutes(w.durationMin * 60)}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="tabular w-16 text-right font-mono text-xs text-muted-foreground">
+                        {w.workingSets}
+                      </span>
+                      <span className="tabular w-20 text-right font-display text-base leading-none">
+                        {formatTonnage(w.volume)}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center font-editorial text-sm text-muted-foreground">
+                Todavía no hay sesiones registradas.
+              </p>
+            )}
           </section>
+
+          {/* ── Calendario y volumen semanal ────────────────────────────────
+              En escritorio van lado a lado y a la misma altura: el mes responde
+              "¿fui?" y las semanas "¿cuánto?". En móvil se apilan. */}
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-stretch">
+            <section className="flex flex-col gap-4">
+              <Eyebrow>Asistencia</Eyebrow>
+              <div className="flex-1 rounded-lg border border-border bg-surface p-4 sm:p-5">
+                <MonthCalendar
+                  volumeByDate={summary.volumeByDate}
+                  sessionsByDate={summary.sessionsByDate}
+                  today={day}
+                />
+              </div>
+            </section>
+
+            <section className="flex flex-col gap-4">
+              <Eyebrow>Volumen semanal</Eyebrow>
+              <div className="flex min-h-[18rem] flex-1 flex-col rounded-lg border border-border bg-surface p-4 sm:p-5">
+                <WeeklyVolume weeks={summary.weeklyVolume} className="flex-1" />
+              </div>
+            </section>
+          </div>
 
           {/* ── Volumen y récords ───────────────────────────────────────── */}
           <div className="grid gap-10 lg:grid-cols-[1.1fr_1fr]">
@@ -196,49 +253,6 @@ export default async function GimnasioPage() {
           </div>
 
           {/* ── Sesiones recientes ──────────────────────────────────────── */}
-          <section className="flex flex-col gap-4">
-            <Eyebrow>Últimas sesiones</Eyebrow>
-            <div className="overflow-hidden rounded-lg border border-border bg-surface">
-              <div className="grid grid-cols-[auto_1fr_auto_auto] gap-3 border-b border-border bg-surface-2 px-4 py-2 font-mono text-[0.52rem] uppercase tracking-[0.2em] text-muted-foreground">
-                <span className="w-20">Fecha</span>
-                <span>Sesión</span>
-                <span className="w-16 text-right">Series</span>
-                <span className="w-20 text-right">Volumen</span>
-              </div>
-              <div className="divide-y divide-border/60">
-                {history.map((w) => (
-                  <Link
-                    key={w.id}
-                    href={`/gimnasio/sesion/${w.id}`}
-                    className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 px-4 py-2.5 outline-none transition-colors duration-150 hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <span className="tabular w-20 font-mono text-[0.62rem] text-muted-foreground">
-                      {w.date.slice(5)}
-                    </span>
-                    <span className="min-w-0 truncate text-sm text-foreground">
-                      {w.name}
-                      {w.durationMin ? (
-                        <span className="ml-2 font-mono text-[0.55rem] uppercase tracking-[0.14em] text-muted-foreground/70">
-                          {formatMinutes(w.durationMin * 60)}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="tabular w-16 text-right font-mono text-xs text-muted-foreground">
-                      {w.workingSets}
-                    </span>
-                    <span className="tabular w-20 text-right font-display text-base leading-none">
-                      {Math.round(w.volume / 1000).toLocaleString("es-ES")} t
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          <section className="flex flex-col gap-4">
-            <Eyebrow>Lo que falta</Eyebrow>
-            <RoadmapEmptyState item={MODULE} planned={PLANNED} />
-          </section>
         </>
       )}
     </div>
@@ -251,6 +265,17 @@ function volumeComparison(current: number, previousAvg: number): string {
   if (Math.abs(delta) < 0.1) return "En línea con el mes anterior";
   const pct = Math.abs(Math.round(delta * 100));
   return delta > 0 ? `Un ${pct}% más que la media` : `Un ${pct}% menos que la media`;
+}
+
+/**
+ * Tonelaje. Con una sola sesión registrada, "0 t" no dice nada, así que por
+ * debajo de la tonelada se muestran los kilos.
+ */
+function formatTonnage(volume: number): string {
+  if (volume <= 0) return "—";
+  if (volume < 1000) return `${Math.round(volume).toLocaleString("es-ES")} kg`;
+  const tonnes = volume / 1000;
+  return `${tonnes.toFixed(tonnes < 10 ? 1 : 0).replace(".", ",")} t`;
 }
 
 function formatKg(weightKg?: number): string {

@@ -1,16 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import {
   ArrowLeftRight,
   ChevronDown,
   ChevronUp,
+  Loader2,
   Minus,
   MoreHorizontal,
+  NotebookPen,
   Plus,
   Search,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
+import { saveExerciseNotesAction } from "@/app/(app)/gimnasio/actions";
 import type { PlannedExercise } from "@/db/gym-queries";
 import { cn } from "@/rr-design/components/cn";
 
@@ -31,6 +35,7 @@ export function ExerciseActions({
   onMove,
   onReplace,
   onRemove,
+  onNotesSaved,
 }: {
   plan: PlannedExercise[];
   index: number;
@@ -42,16 +47,19 @@ export function ExerciseActions({
   onMove: (delta: number) => void;
   onReplace: (exercise: PlannedExercise) => void;
   onRemove: () => void;
+  /** Refresca la nota en el plan local, para verla sin recargar. */
+  onNotesSaved: (notes: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [swapping, setSwapping] = useState(false);
   const current = plan[index];
-  if (!current) return null;
 
   function close() {
     setOpen(false);
     setSwapping(false);
   }
+
+  if (!current) return null;
 
   return (
     <>
@@ -161,6 +169,8 @@ export function ExerciseActions({
                   </span>
                 </div>
 
+                <NotesEditor exercise={current} onSaved={onNotesSaved} />
+
                 <RowButton
                   onClick={() => setSwapping(true)}
                   icon={<ArrowLeftRight className="size-5" />}
@@ -186,6 +196,98 @@ export function ExerciseActions({
         </div>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Notas de puesta a punto del ejercicio.
+ *
+ * Se guardan en el ejercicio, no en la sesión: la altura del banco y el agarre
+ * son los mismos la semana que viene. Es lo primero que se olvida al volver
+ * después de un parón, y lo que hace perder cinco minutos recolocando a ojo.
+ *
+ * Escribe contra el servidor (es un dato del catálogo, no de la sesión), así que
+ * sin cobertura no se puede guardar y se dice claramente. Lo que sí funciona sin
+ * red es **leerlas**: viajan con el plan.
+ */
+function NotesEditor({
+  exercise,
+  onSaved,
+}: {
+  exercise: PlannedExercise;
+  onSaved: (notes: string | null) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(exercise.notes ?? "");
+  const [pending, startTransition] = useTransition();
+
+  function save() {
+    startTransition(async () => {
+      const result = await saveExerciseNotesAction({
+        exerciseId: exercise.exerciseId,
+        notes: value,
+      });
+      if (result.ok) {
+        onSaved(value.trim() || null);
+        setEditing(false);
+        toast.success("Nota guardada");
+      } else {
+        toast.error(result.error ?? "No se ha podido guardar.", {
+          description: "Necesita conexión: es un dato del catálogo.",
+        });
+      }
+    });
+  }
+
+  if (!editing) {
+    return (
+      <RowButton
+        onClick={() => setEditing(true)}
+        icon={<NotebookPen className="size-5" />}
+        title={exercise.notes ? "Editar la nota" : "Añadir una nota"}
+        hint={exercise.notes ?? "Altura del banco, agarre, número de la polea…"}
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-surface-2 p-4">
+      <span className="font-mono text-[0.55rem] uppercase tracking-[0.22em] text-muted-foreground">
+        Puesta a punto
+      </span>
+      <textarea
+        autoFocus
+        rows={3}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        maxLength={500}
+        placeholder="Banco en el 4, agarre a la anchura de los hombros, polea en el 7…"
+        className="w-full resize-y rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors duration-150 focus:border-accent"
+      />
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={save}
+          disabled={pending}
+          className="no-touch-delay inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md bg-primary font-mono text-[0.62rem] uppercase tracking-[0.2em] text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
+        >
+          {pending ? (
+            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+          ) : null}
+          Guardar
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setValue(exercise.notes ?? "");
+            setEditing(false);
+          }}
+          className="no-touch-delay inline-flex h-11 items-center justify-center rounded-md border border-border px-4 font-mono text-[0.62rem] uppercase tracking-[0.2em] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
   );
 }
 

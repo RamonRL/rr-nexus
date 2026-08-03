@@ -87,8 +87,10 @@ export function Stepper({
             onFocus={(e) => e.currentTarget.select()}
             aria-label={label}
             className={cn(
+              // Un peso con decimales ("62,5") son cuatro caracteres y a text-4xl
+              // no cabía en la casilla: manda que se lea entero, no que sea grande.
               "tabular w-full bg-transparent text-center font-display leading-none text-foreground outline-none disabled:opacity-50",
-              size === "lg" ? "text-4xl" : "text-3xl",
+              size === "lg" ? "text-3xl" : "text-2xl",
             )}
           />
           {suffix ? (

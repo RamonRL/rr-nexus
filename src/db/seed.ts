@@ -258,16 +258,22 @@ async function main() {
   }
 
   /**
-   * Historial. Sin unas semanas de datos no se puede juzgar si el calendario, la
-   * progresión y los récords funcionan — y una app de gimnasio recién sembrada
-   * que enseña todo a cero es imposible de diseñar a ciegas.
+   * Generador de historial de demostración. **Desactivado.**
    *
-   * Se generan diez semanas rotando Empuje → Tracción → Pierna, con sobrecarga
-   * progresiva por ejercicio, series de calentamiento en los básicos (que es lo
-   * que ejercita la regla de "el calentamiento no cuenta para volumen"), y una
-   * semana floja a propósito para que la racha no salga perfecta.
+   * Sembró diez semanas de sesiones con sobrecarga progresiva, y sirvió para
+   * diseñar el calendario, la progresión y los récords sin verlos a cero. En
+   * cuanto se empezó a registrar de verdad, esos datos dejaron de ayudar y
+   * pasaron a mentir: el récord de press banca salía a 71,25 kg inventados
+   * cuando el real eran 60.
+   *
+   * Se queda a cero, no borrado, porque volver a llenar una base vacía para
+   * probar una pantalla nueva es exactamente para lo que sirve. Súbelo y
+   * reaparece; déjalo a cero y el módulo arranca solo con lo real.
+   *
+   * El catálogo y las rutinas sí se siembran siempre: no son datos de ejemplo,
+   * son la base de conocimiento del módulo.
    */
-  const HISTORY_WEEKS = 10;
+  const HISTORY_WEEKS = 0;
 
   /** Peso inicial y salto semanal por ejercicio. Los que no están son corporales. */
   const LOAD_PROGRESSION: Record<string, { start: number; perWeek: number }> = {

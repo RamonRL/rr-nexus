@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { logActivity } from "@/db/queries";
 import {
   activityLog,
+  exercises,
   routineExercises,
   routines,
   workouts,
@@ -317,6 +318,44 @@ async function uniqueSlug(base: string): Promise<string> {
     if (!taken.has(candidate)) return candidate;
   }
   return `${base}-${Date.now()}`;
+}
+
+/* ── Notas de ejercicio ───────────────────────────────────────────────────── */
+
+const exerciseNoteSchema = z.object({
+  exerciseId: z.number().int().positive(),
+  notes: z.string().max(500),
+});
+
+/**
+ * Guarda las notas de puesta a punto de un ejercicio: altura del banco, agarre,
+ * número de la polea.
+ *
+ * Van en el ejercicio y no en la serie porque son constantes entre sesiones. Es
+ * justo lo que no se recuerda al volver dos semanas después, y lo que hace
+ * perder cinco minutos recolocando la máquina a ojo.
+ */
+export async function saveExerciseNotesAction(
+  input: unknown,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(await getCurrentUser())) return { ok: false, error: "Sin sesión." };
+
+  const parsed = exerciseNoteSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+
+  try {
+    await db
+      .update(exercises)
+      .set({ notes: parsed.data.notes.trim() || null })
+      .where(eq(exercises.id, parsed.data.exerciseId));
+
+    revalidatePath("/gimnasio");
+    revalidatePath("/gimnasio/sesion");
+    return { ok: true };
+  } catch (err) {
+    console.error("[gimnasio] guardar notas falló:", err);
+    return { ok: false, error: "No se han podido guardar las notas." };
+  }
 }
 
 /* ── Borrado de sesiones ──────────────────────────────────────────────────── */

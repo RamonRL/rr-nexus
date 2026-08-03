@@ -23,7 +23,7 @@ import {
   weekStreak,
   workingSetCount,
 } from "@/lib/gym";
-import { addDays, type IsoDate } from "@/lib/metrics";
+import { addDays, type IsoDate, weekStart } from "@/lib/metrics";
 import { today } from "@/lib/today";
 
 /**
@@ -78,6 +78,8 @@ export type PlannedExercise = {
   pattern: string;
   isBodyweight: boolean;
   restSec: number;
+  /** Puesta a punto: altura del banco, agarre, número de la polea. */
+  notes: string | null;
   targetSets: number;
   targetRepsMin: number;
   targetRepsMax: number;
@@ -315,6 +317,7 @@ export async function getRoutinePlan(routineSlug: string | null): Promise<{
           isBodyweight: exercises.isBodyweight,
           defaultRestSec: exercises.defaultRestSec,
           equipment: exercises.equipment,
+          notes: exercises.notes,
         })
         .from(routineExercises)
         .innerJoin(exercises, eq(routineExercises.exerciseId, exercises.id))
@@ -345,6 +348,7 @@ export async function getRoutinePlan(routineSlug: string | null): Promise<{
           pattern: i.pattern,
           isBodyweight: i.isBodyweight,
           restSec: i.routineRestSec ?? i.defaultRestSec,
+          notes: i.notes,
           targetSets: i.targetSets,
           targetRepsMin: i.targetRepsMin,
           targetRepsMax: i.targetRepsMax,
@@ -406,6 +410,7 @@ export async function getCatalogPlan(): Promise<PlannedExercise[]> {
           pattern: e.pattern,
           isBodyweight: e.isBodyweight,
           restSec: e.defaultRestSec,
+          notes: e.notes,
           // Valores por defecto razonables: al meter un ejercicio a mano no hay
           // rutina que dicte ni series ni rango.
           targetSets: 3,
@@ -773,8 +778,12 @@ export type GymSummary = {
   totalSessions: number;
   /** Tonelaje por día del último año, para el calendario. */
   volumeByDate: [IsoDate, number][];
+  /** Sesión de cada día, para enlazar desde el calendario. */
+  sessionsByDate: [IsoDate, { id: number; name: string }][];
   /** Sesiones por semana de las últimas 12. */
   weeks: { weekStart: IsoDate; sessions: number }[];
+  /** Tonelaje y sesiones por semana del último año, para la gráfica. */
+  weeklyVolume: { weekStart: IsoDate; volume: number; sessions: number }[];
   /** Volumen de la semana por grupo muscular. */
   muscleWeek: { muscleGroup: string; volume: number; sets: number }[];
   /** Media semanal de las cuatro semanas anteriores, por grupo muscular. */
@@ -790,7 +799,9 @@ const EMPTY_SUMMARY: GymSummary = {
   lastName: null,
   totalSessions: 0,
   volumeByDate: [],
+  sessionsByDate: [],
   weeks: [],
+  weeklyVolume: [],
   muscleWeek: [],
   musclePrev: [],
 };
@@ -855,7 +866,12 @@ export async function getGymSummary(today: IsoDate): Promise<GymSummary> {
         lastName: sessionRows[0].name,
         totalSessions: Number(total ?? 0),
         volumeByDate: [...volumeMap.entries()].sort((a, b) => a[0].localeCompare(b[0])),
+        // Si hubo dos sesiones el mismo día, el calendario enlaza a la última.
+        sessionsByDate: sessionRows.map(
+          (r) => [r.date, { id: r.id, name: r.name }] as [IsoDate, { id: number; name: string }],
+        ),
         weeks: sessionsPerWeek(dates, today, 12),
+        weeklyVolume: weeklyVolumeSeries(volumeMap, dates, today, 52),
         muscleWeek: volumeByMuscle(thisWeek),
         // Media semanal, para comparar contra la semana en curso.
         musclePrev: prevMuscle.map((m) => ({
@@ -867,6 +883,42 @@ export async function getGymSummary(today: IsoDate): Promise<GymSummary> {
     },
     EMPTY_SUMMARY,
   );
+}
+
+/**
+ * Tonelaje y sesiones agrupados por semana ISO, incluyendo las semanas a cero.
+ *
+ * Los ceros son la mitad del mensaje: una semana sin entrenar tiene que verse
+ * como un hueco, no desaparecer del eje y dejar dos semanas separadas pegadas
+ * como si fueran consecutivas.
+ */
+function weeklyVolumeSeries(
+  volumeByDate: Map<IsoDate, number>,
+  dates: IsoDate[],
+  today: IsoDate,
+  weeks: number,
+): { weekStart: IsoDate; volume: number; sessions: number }[] {
+  const volume = new Map<IsoDate, number>();
+  for (const [date, v] of volumeByDate) {
+    const start = weekStart(date);
+    volume.set(start, (volume.get(start) ?? 0) + v);
+  }
+
+  const sessions = new Map<IsoDate, number>();
+  for (const date of dates) {
+    const start = weekStart(date);
+    sessions.set(start, (sessions.get(start) ?? 0) + 1);
+  }
+
+  const current = weekStart(today);
+  return Array.from({ length: weeks }, (_, i) => {
+    const start = addDays(current, -(weeks - 1 - i) * 7);
+    return {
+      weekStart: start,
+      volume: volume.get(start) ?? 0,
+      sessions: sessions.get(start) ?? 0,
+    };
+  });
 }
 
 /** Última serie efectiva por ejercicio, para el resumen "la última vez". */

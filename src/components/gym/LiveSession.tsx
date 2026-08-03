@@ -293,6 +293,14 @@ function SessionScreen({
                     {current.targetRepsMax}
                   </p>
                   <LastTime exercise={current} />
+
+                  {/* La nota de puesta a punto, con borde izquierdo para que se
+                      lea como una anotación y no como un dato más. */}
+                  {current.notes ? (
+                    <p className="mt-3 border-l-2 border-border pl-3 font-editorial text-sm text-muted-foreground">
+                      {current.notes}
+                    </p>
+                  ) : null}
                 </div>
 
                 <ExerciseActions
@@ -308,6 +316,9 @@ function SessionScreen({
                   onMove={(delta) => store.moveExercise(index, delta)}
                   onReplace={(exercise) => store.replaceExercise(index, exercise)}
                   onRemove={() => store.removeExerciseFromPlan(index)}
+                  onNotesSaved={(notes) =>
+                    store.setExerciseNotes(current.exerciseId, notes)
+                  }
                 />
               </section>
 

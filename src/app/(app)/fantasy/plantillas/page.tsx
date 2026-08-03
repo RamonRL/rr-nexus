@@ -103,7 +103,7 @@ function Squad({ squad, now }: { squad: SquadView; now: number }) {
       </div>
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
-        <div className="mask-fade-r overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full min-w-[38rem] border-collapse">
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">

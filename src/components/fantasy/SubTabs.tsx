@@ -28,9 +28,9 @@ export function SubTabs() {
   return (
     <nav
       aria-label="Secciones de Fantasy"
-      // El desbordamiento con desvanecido evita que en el móvil parezca que la
-      // lista se corta: se ve que hay más a la derecha.
-      className="mask-fade-r -mx-1 overflow-x-auto"
+      // Se desplaza en el móvil, pero sin máscara de desvanecido: apagaba la
+      // última pestaña hasta hacerla ilegible. La barra de scroll ya avisa.
+      className="-mx-1 overflow-x-auto"
     >
       <div className="flex min-w-max gap-1 border-b border-border px-1">
         {TABS.map((tab) => {

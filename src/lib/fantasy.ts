@@ -382,12 +382,26 @@ export function fantasyEuros(value: number): string {
   return new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(value);
 }
 
-/** Cuenta atrás legible para el desbloqueo de una cláusula. */
+/**
+ * Cuenta atrás legible para el desbloqueo de una cláusula o el cierre de una puja.
+ *
+ * Muestra **las dos unidades más significativas**: "13 d 4 h" en vez de "13 d".
+ * Con solo los días, cuarenta y siete jugadores con la misma fecha salían todos
+ * como "13 d" y no había forma de saber cuál se abre antes — que es justo la
+ * pregunta que se le hace a esta columna. La unidad menor se calla cuando es
+ * cero, para no escribir "2 d 0 h".
+ */
 export function formatCountdown(seconds: number): string {
   if (seconds <= 0) return "abierta";
+
   const d = Math.floor(seconds / 86_400);
-  if (d >= 1) return `${d} d`;
-  const h = Math.floor(seconds / 3_600);
-  if (h >= 1) return `${h} h`;
-  return `${Math.max(1, Math.floor(seconds / 60))} min`;
+  const h = Math.floor((seconds % 86_400) / 3_600);
+  if (d >= 1) return h > 0 ? `${d} d ${h} h` : `${d} d`;
+
+  const m = Math.floor((seconds % 3_600) / 60);
+  if (h >= 1) return m > 0 ? `${h} h ${m} min` : `${h} h`;
+
+  // Menos de un minuto sigue siendo "1 min": un cero aquí se leería como
+  // "ya está abierta", que es exactamente lo contrario.
+  return `${Math.max(1, m)} min`;
 }

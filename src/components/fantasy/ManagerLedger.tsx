@@ -103,7 +103,7 @@ export function ManagerLedger({
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
-      <div className="mask-fade-r overflow-x-auto">
+      <div className="overflow-x-auto">
         <table className="w-full min-w-[52rem] border-collapse">
           <thead>
             <tr className="border-b border-border bg-surface-2">

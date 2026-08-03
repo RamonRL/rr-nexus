@@ -394,4 +394,22 @@ describe("formato", () => {
     expect(formatCountdown(7_200)).toBe("2 h");
     expect(formatCountdown(172_800)).toBe("2 d");
   });
+
+  it("añade la segunda unidad cuando la hay", () => {
+    // 13 días y 4 horas: sin las horas, medio centenar de cláusulas del mismo
+    // día salían todas iguales y no se sabía cuál se abre antes.
+    expect(formatCountdown(13 * 86_400 + 4 * 3_600)).toBe("13 d 4 h");
+    expect(formatCountdown(2 * 3_600 + 35 * 60)).toBe("2 h 35 min");
+  });
+
+  it("calla la unidad menor cuando es cero", () => {
+    expect(formatCountdown(3 * 86_400)).toBe("3 d");
+    expect(formatCountdown(5 * 3_600)).toBe("5 h");
+  });
+
+  it("los minutos sueltos no se redondean a cero", () => {
+    // Un "0 min" se leería como "ya abierta", que es lo contrario.
+    expect(formatCountdown(30)).toBe("1 min");
+    expect(formatCountdown(59)).toBe("1 min");
+  });
 });

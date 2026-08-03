@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { DeleteWorkout } from "@/components/gym/DeleteWorkout";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
 import { StatusPill } from "@/components/patterns/StatusPill";
@@ -164,6 +165,17 @@ export default async function SesionDetallePage({
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Borrar va al final y sin adornos: es para cuando registraste una sesión
+          sin querer, no algo que se haga a menudo. */}
+      <section className="flex flex-col gap-3 border-t border-border pt-6">
+        <Eyebrow rule={false}>Borrar</Eyebrow>
+        <p className="max-w-xl font-editorial text-sm text-muted-foreground">
+          Si esta sesión se registró por error, bórrala. Desaparecerán sus series,
+          su entrada en el panel y dejará de contar para el volumen y los récords.
+        </p>
+        <DeleteWorkout workoutId={workout.id} setCount={workout.sets.length} />
       </section>
     </div>
   );

@@ -96,6 +96,8 @@ function SessionScreen({
   const elapsed = useElapsedSeconds(session.startedAt * 1000);
   const [finishing, setFinishing] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const plan = session.plan;
   const index = Math.min(session.currentExerciseIndex, Math.max(0, plan.length - 1));
@@ -165,6 +167,22 @@ function SessionScreen({
     }
 
     store.startRest(current.restSec);
+  }
+
+  function handleDiscard() {
+    // Doble toque: el primero pide confirmación y se olvida sola a los 6 s, para
+    // que un "sí, descartar" no se quede armado esperando un roce.
+    if (!confirmDiscard) {
+      setConfirmDiscard(true);
+      window.setTimeout(() => setConfirmDiscard(false), 6000);
+      return;
+    }
+    setDiscarding(true);
+    void store.cancelSession().then(() => {
+      setDiscarding(false);
+      toast.success("Sesión descartada");
+      onLeave();
+    });
   }
 
   function handleFinish() {
@@ -289,6 +307,37 @@ function SessionScreen({
               <span className="tabular">
                 {Math.round(totalVolume).toLocaleString("es-ES")} kg movidos
               </span>
+            ) : null}
+          </div>
+
+          {/* Descartar vive aquí abajo, al final del scroll y lejos del botón de
+              registrar: una acción destructiva no debe compartir la zona del
+              pulgar con la que se pulsa cincuenta veces por sesión. */}
+          <div className="mt-6 flex flex-col items-start gap-2 pb-2">
+            <button
+              type="button"
+              onClick={handleDiscard}
+              disabled={discarding}
+              className={cn(
+                "no-touch-delay inline-flex items-center gap-2 rounded-md border px-3.5 py-2 font-mono text-[0.58rem] uppercase tracking-[0.18em] outline-none",
+                "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] focus-visible:ring-2 focus-visible:ring-accent",
+                confirmDiscard
+                  ? "border-danger bg-danger/10 text-danger"
+                  : "border-border text-muted-foreground/70 hover:border-danger/50 hover:text-danger",
+              )}
+            >
+              {discarding ? (
+                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+              ) : (
+                <Trash2 className="size-3.5" />
+              )}
+              {confirmDiscard ? "Sí, descartar y perder las series" : "Descartar sesión"}
+            </button>
+            {confirmDiscard ? (
+              <p className="font-editorial text-xs text-muted-foreground">
+                Se borrarán las {totalSets} series registradas. No se puede
+                deshacer.
+              </p>
             ) : null}
           </div>
         </div>

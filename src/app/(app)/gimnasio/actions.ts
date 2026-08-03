@@ -1,11 +1,17 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { logActivity } from "@/db/queries";
-import { routineExercises, routines, workouts, workoutSets } from "@/db/schema";
+import {
+  activityLog,
+  routineExercises,
+  routines,
+  workouts,
+  workoutSets,
+} from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth-server";
 import { formatMinutes, sessionVolume, workingSetCount } from "@/lib/gym";
 import { today } from "@/lib/today";
@@ -313,31 +319,85 @@ async function uniqueSlug(base: string): Promise<string> {
   return `${base}-${Date.now()}`;
 }
 
-const discardSchema = z.object({ clientId: z.string().min(1).max(64) });
+/* ── Borrado de sesiones ──────────────────────────────────────────────────── */
 
 /**
- * Descarta una sesión. No se borra: se marca como `descartada`, porque saber que
- * un día fuiste al gimnasio y lo dejaste a medias también es información.
+ * Las sesiones se **borran de verdad**, no se marcan como descartadas.
+ *
+ * La primera versión las archivaba con estado `descartada`, con el argumento de
+ * que saber que un día fuiste y lo dejaste a medias también es información. Pero
+ * el caso real que hay que resolver es otro: registrar una sesión sin querer, o
+ * arrancarla y darse cuenta de que hoy no tocaba. Eso no es información, es
+ * ruido, y dejarlo archivado significa que sigue ahí para siempre estorbando
+ * cada vez que revisas el historial.
+ *
+ * Las series caen solas por el `ON DELETE CASCADE` de `workout_sets`. El apunte
+ * del feed hay que borrarlo a mano: si no, el panel seguiría anunciando una
+ * sesión que ya no existe.
  */
-export async function discardSessionAction(
+async function deleteWorkoutRows(
+  where: ReturnType<typeof eq>,
+): Promise<{ deleted: number }> {
+  const rows = await db.select({ id: workouts.id }).from(workouts).where(where);
+  if (rows.length === 0) return { deleted: 0 };
+
+  const ids = rows.map((r) => String(r.id));
+  await db.delete(workouts).where(where);
+  await db
+    .delete(activityLog)
+    .where(
+      and(eq(activityLog.module, "/gimnasio"), inArray(activityLog.refId, ids)),
+    );
+
+  return { deleted: rows.length };
+}
+
+const cancelSchema = z.object({ clientId: z.string().min(1).max(64) });
+
+/**
+ * Cancela la sesión en curso. Puede que nunca llegara a subirse (entrenamiento
+ * sin cobertura), así que no encontrar nada que borrar **no es un error**: el
+ * cliente limpia su copia local de todas formas.
+ */
+export async function cancelSessionAction(
   input: unknown,
 ): Promise<{ ok: boolean; error?: string }> {
   if (!(await getCurrentUser())) return { ok: false, error: "Sin sesión." };
 
-  const parsed = discardSchema.safeParse(input);
+  const parsed = cancelSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Datos inválidos." };
 
   try {
-    await db
-      .update(workouts)
-      .set({ status: "descartada", finishedAt: Math.floor(Date.now() / 1000) })
-      .where(eq(workouts.clientId, parsed.data.clientId));
+    await deleteWorkoutRows(eq(workouts.clientId, parsed.data.clientId));
+    revalidatePath("/gimnasio");
+    revalidatePath("/");
+    return { ok: true };
+  } catch (err) {
+    console.error("[gimnasio] cancelar sesión falló:", err);
+    return { ok: false, error: "No se ha podido cancelar la sesión." };
+  }
+}
+
+const deleteSchema = z.object({ id: z.number().int().positive() });
+
+/** Borra una sesión ya terminada, con sus series y su apunte en el feed. */
+export async function deleteWorkoutAction(
+  input: unknown,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(await getCurrentUser())) return { ok: false, error: "Sin sesión." };
+
+  const parsed = deleteSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+
+  try {
+    const { deleted } = await deleteWorkoutRows(eq(workouts.id, parsed.data.id));
+    if (deleted === 0) return { ok: false, error: "Esa sesión ya no existe." };
 
     revalidatePath("/gimnasio");
     revalidatePath("/");
     return { ok: true };
   } catch (err) {
-    console.error("[gimnasio] descarte falló:", err);
-    return { ok: false, error: "No se ha podido descartar la sesión." };
+    console.error("[gimnasio] borrar sesión falló:", err);
+    return { ok: false, error: "No se ha podido borrar la sesión." };
   }
 }

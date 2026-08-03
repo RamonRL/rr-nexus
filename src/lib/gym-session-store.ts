@@ -1,6 +1,6 @@
 "use client";
 
-import { syncSessionAction } from "@/app/(app)/gimnasio/actions";
+import { cancelSessionAction, syncSessionAction } from "@/app/(app)/gimnasio/actions";
 import type { PlannedExercise } from "@/db/gym-queries";
 import type { SetKind } from "@/lib/gym";
 import type { IsoDate } from "@/lib/metrics";
@@ -319,9 +319,26 @@ export async function finishSession(): Promise<boolean> {
   return ok;
 }
 
-/** Cierra la sesión local aunque no se haya podido sincronizar. */
-export function abandonLocalSession(): void {
+/**
+ * Cancela la sesión: la borra del servidor si llegó a subirse, y siempre del
+ * móvil.
+ *
+ * Lo local se limpia **aunque falle la red**. Si no, una sesión cancelada sin
+ * cobertura reaparecería al reabrir la app y volvería a intentar subirse, que es
+ * exactamente lo contrario de lo que se ha pedido. El coste de equivocarse en
+ * esa dirección es una fila huérfana en el servidor; en la otra, una sesión
+ * zombi que no hay forma de quitarse de encima.
+ */
+export async function cancelSession(): Promise<void> {
+  const clientId = state?.clientId;
   commit(null, { sync: false });
+
+  if (!clientId) return;
+  try {
+    await cancelSessionAction({ clientId });
+  } catch {
+    // Sin red: la copia local ya está borrada, que es lo que importa.
+  }
 }
 
 /* ── Sincronización ───────────────────────────────────────────────────────── */

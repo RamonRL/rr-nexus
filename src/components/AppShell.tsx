@@ -15,7 +15,6 @@ import {
   type ExternalSystem,
   type NavItem,
   navGroups,
-  sectionLabel,
   settingsItem,
 } from "@/components/nav-config";
 import { modStyle } from "@/components/patterns/module";
@@ -266,7 +265,7 @@ export function AppShell({
 
       {/* ── Columna principal ── */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar pathname={pathname} username={username} onOpenMenu={() => openMenu()} />
+        <TopBar username={username} onOpenMenu={() => openMenu()} />
 
         {/* Sesión de gimnasio en curso: visible desde cualquier página. */}
         <SessionBanner />
@@ -357,11 +356,9 @@ export function AppShell({
 }
 
 function TopBar({
-  pathname,
   username,
   onOpenMenu,
 }: {
-  pathname: string;
   username: string;
   onOpenMenu: () => void;
 }) {
@@ -380,20 +377,13 @@ function TopBar({
 
       {/* En móvil manda la marca cuadrada, no la horizontal: el logo apaisado a
           la altura de una barra de 56 px queda en 54 px de ancho y se pierde.
-          El escudo cuadrado se lee y ocupa lo que tiene que ocupar. */}
-      <span className="my-2 flex min-w-0 flex-1 items-center gap-2.5 md:hidden">
+          Sin etiqueta de sección: la página ya se presenta con su propia
+          cabecera, y repetir el nombre justo encima era decirlo dos veces. */}
+      <span className="my-2 flex min-w-0 flex-1 items-center md:hidden">
         <Brand compact />
-        <span className="truncate font-mono text-[0.6rem] uppercase tracking-[0.24em] text-muted-foreground">
-          {sectionLabel(pathname)}
-        </span>
       </span>
 
-      <span className="my-2 hidden min-w-0 flex-1 items-center gap-2 md:flex">
-        <span aria-hidden className="h-px w-4 bg-accent" />
-        <span className="truncate font-mono text-[0.62rem] uppercase tracking-[0.28em] text-muted-foreground">
-          {sectionLabel(pathname)}
-        </span>
-      </span>
+      <span className="my-2 hidden min-w-0 flex-1 md:block" />
 
       <button
         onClick={openPalette}

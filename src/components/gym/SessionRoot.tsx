@@ -30,9 +30,12 @@ export type StartablePlan = {
  */
 export function SessionRoot({
   plans,
+  catalog,
   today,
 }: {
   plans: StartablePlan[];
+  /** Todo el catálogo resuelto, para poder cambiar de ejercicio sin red. */
+  catalog: PlannedExercise[];
   today: IsoDate;
 }) {
   const session = useSyncExternalStore(
@@ -41,7 +44,7 @@ export function SessionRoot({
     store.getServerSnapshot,
   );
 
-  if (session) return <LiveSession />;
+  if (session) return <LiveSession catalog={catalog} />;
   return <SessionStarter plans={plans} today={today} />;
 }
 

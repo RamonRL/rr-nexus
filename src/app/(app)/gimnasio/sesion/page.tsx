@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { SessionRoot, type StartablePlan } from "@/components/gym/SessionRoot";
-import { getRoutinePlan, getRoutines } from "@/db/gym-queries";
+import { getCatalogPlan, getRoutinePlan, getRoutines } from "@/db/gym-queries";
 import { today } from "@/lib/today";
 
 export const metadata: Metadata = {
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
  */
 export default async function SesionPage() {
   const day = today();
-  const routines = await getRoutines();
+  const [routines, catalog] = await Promise.all([getRoutines(), getCatalogPlan()]);
 
   const plans: StartablePlan[] = await Promise.all(
     routines.map(async (routine) => {
@@ -27,5 +27,5 @@ export default async function SesionPage() {
     }),
   );
 
-  return <SessionRoot plans={plans} today={day} />;
+  return <SessionRoot plans={plans} catalog={catalog} today={day} />;
 }

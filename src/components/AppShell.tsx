@@ -70,7 +70,7 @@ function Brand({
       )}
     >
       {compact ? (
-        <Image src={logoImg} alt="RR Nexus" priority sizes="34px" className="size-8 w-auto" />
+        <Image src={logoImg} alt="RR Nexus" priority sizes="40px" className="size-9 w-auto" />
       ) : (
         <Image
           src={hlogoImg}
@@ -285,7 +285,8 @@ export function AppShell({
       </div>
 
       {/* ── Barra inferior del móvil ── */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-border bg-surface/90 backdrop-blur md:hidden">
+      {/* pb-safe: sin esto, el indicador de inicio del iPhone se come la fila. */}
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-border bg-surface/90 backdrop-blur md:hidden">
         {primary.map((item) => {
           const Icon = item.icon;
           const isActive = item.href === active;
@@ -365,20 +366,29 @@ function TopBar({
   onOpenMenu: () => void;
 }) {
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-bg/80 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+    /* `pt-safe` es imprescindible en iOS: con `viewport-fit=cover` y la barra de
+       estado translúcida, el contenido se dibuja por debajo del reloj y la
+       cobertura. En escritorio el inset vale 0 y no cambia nada. */
+    <header className="pt-safe sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-bg/80 px-4 backdrop-blur-md sm:px-6 lg:px-8">
       <button
         onClick={onOpenMenu}
         aria-label="Abrir menú"
-        className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent md:hidden"
+        className="my-2 grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent md:hidden"
       >
         <Menu className="size-5" />
       </button>
 
-      <div className="min-w-0 flex-1 md:hidden">
-        <Brand fit="height" />
-      </div>
+      {/* En móvil manda la marca cuadrada, no la horizontal: el logo apaisado a
+          la altura de una barra de 56 px queda en 54 px de ancho y se pierde.
+          El escudo cuadrado se lee y ocupa lo que tiene que ocupar. */}
+      <span className="my-2 flex min-w-0 flex-1 items-center gap-2.5 md:hidden">
+        <Brand compact />
+        <span className="truncate font-mono text-[0.6rem] uppercase tracking-[0.24em] text-muted-foreground">
+          {sectionLabel(pathname)}
+        </span>
+      </span>
 
-      <span className="hidden min-w-0 flex-1 items-center gap-2 md:flex">
+      <span className="my-2 hidden min-w-0 flex-1 items-center gap-2 md:flex">
         <span aria-hidden className="h-px w-4 bg-accent" />
         <span className="truncate font-mono text-[0.62rem] uppercase tracking-[0.28em] text-muted-foreground">
           {sectionLabel(pathname)}
@@ -388,7 +398,7 @@ function TopBar({
       <button
         onClick={openPalette}
         aria-label="Abrir la paleta de comandos"
-        className="hidden shrink-0 items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:border-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent sm:flex"
+        className="my-2 hidden shrink-0 items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:border-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent sm:flex"
       >
         <span className="font-mono text-[0.6rem] uppercase tracking-[0.2em]">Buscar</span>
         <kbd className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[0.58rem] text-muted-foreground">
@@ -396,7 +406,9 @@ function TopBar({
         </kbd>
       </button>
 
-      <UserMenu username={username} />
+      <span className="my-2 shrink-0">
+        <UserMenu username={username} />
+      </span>
     </header>
   );
 }

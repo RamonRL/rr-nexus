@@ -25,6 +25,7 @@ export function Stepper({
   suffix,
   decimals = false,
   disabled = false,
+  size = "md",
   className,
 }: {
   value: number;
@@ -37,6 +38,8 @@ export function Stepper({
   /** El peso admite decimales; las repeticiones no. */
   decimals?: boolean;
   disabled?: boolean;
+  /** "lg" para la barra de acción de la sesión, donde manda el tamaño. */
+  size?: "md" | "lg";
   className?: string;
 }) {
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
@@ -58,11 +61,17 @@ export function Stepper({
           onClick={() => bump(-step)}
           disabled={disabled || value <= min}
           label={`Bajar ${label}`}
+          size={size}
         >
-          <Minus className="size-5" strokeWidth={2.5} />
+          <Minus className={size === "lg" ? "size-6" : "size-5"} strokeWidth={2.5} />
         </StepButton>
 
-        <div className="relative flex min-w-0 flex-1 items-center justify-center rounded-md border border-border bg-surface-2 px-1">
+        <div
+          className={cn(
+            "relative flex min-w-0 flex-1 items-center justify-center rounded-md border border-border bg-surface-2 px-1",
+            size === "lg" && "min-h-16",
+          )}
+        >
           <input
             type="text"
             inputMode="decimal"
@@ -77,7 +86,10 @@ export function Stepper({
             }}
             onFocus={(e) => e.currentTarget.select()}
             aria-label={label}
-            className="tabular w-full bg-transparent text-center font-display text-3xl leading-none text-foreground outline-none disabled:opacity-50"
+            className={cn(
+              "tabular w-full bg-transparent text-center font-display leading-none text-foreground outline-none disabled:opacity-50",
+              size === "lg" ? "text-4xl" : "text-3xl",
+            )}
           />
           {suffix ? (
             <span className="pointer-events-none absolute bottom-1 right-2 font-mono text-[0.5rem] uppercase tracking-[0.2em] text-muted-foreground">
@@ -90,8 +102,9 @@ export function Stepper({
           onClick={() => bump(step)}
           disabled={disabled || value >= max}
           label={`Subir ${label}`}
+          size={size}
         >
-          <Plus className="size-5" strokeWidth={2.5} />
+          <Plus className={size === "lg" ? "size-6" : "size-5"} strokeWidth={2.5} />
         </StepButton>
       </div>
     </div>
@@ -102,11 +115,13 @@ function StepButton({
   onClick,
   disabled,
   label,
+  size = "md",
   children,
 }: {
   onClick: () => void;
   disabled?: boolean;
   label: string;
+  size?: "md" | "lg";
   children: React.ReactNode;
 }) {
   return (
@@ -116,8 +131,10 @@ function StepButton({
       disabled={disabled}
       aria-label={label}
       className={cn(
-        // 3rem: por encima del mínimo táctil de 44 px, y con sitio de sobra.
-        "grid size-12 shrink-0 place-items-center rounded-md border border-border bg-surface text-foreground outline-none",
+        // 3rem ya pasa del mínimo táctil de 44 px; 4rem es el tamaño de la barra
+        // de acción, que se pulsa docenas de veces por sesión y con prisa.
+        size === "lg" ? "size-16" : "size-12",
+        "grid shrink-0 place-items-center rounded-md border border-border bg-surface text-foreground outline-none",
         "transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
         "hover:border-accent/50 hover:bg-surface-2 active:scale-95",
         "focus-visible:ring-2 focus-visible:ring-accent",

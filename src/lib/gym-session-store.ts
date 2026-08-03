@@ -254,6 +254,72 @@ export function addExerciseToPlan(exercise: PlannedExercise): void {
   );
 }
 
+/**
+ * Sube o baja el número de series previstas de un ejercicio, solo para esta
+ * sesión. La rutina guardada no se toca: hoy te sobra una serie o te sobra
+ * energía, y eso no debería reescribir el plan de todas las semanas.
+ */
+export function adjustPlannedSets(exerciseId: number, delta: number): void {
+  if (!state) return;
+  const done = state.sets.filter(
+    (s) => s.exerciseId === exerciseId && s.kind !== "calentamiento",
+  ).length;
+
+  const plan = state.plan.map((p) =>
+    p.exerciseId === exerciseId
+      ? // Nunca por debajo de lo ya registrado: quitar una serie que existe se
+        // hace borrándola, no bajando el objetivo.
+        { ...p, targetSets: Math.max(done, Math.max(1, p.targetSets + delta)) }
+      : p,
+  );
+  commit({ ...state, plan }, { sync: false });
+}
+
+/**
+ * Cambia un ejercicio por otro sobre la marcha — la máquina ocupada, el banco
+ * lleno. Las series ya registradas del ejercicio anterior **se conservan**: se
+ * hicieron, y borrarlas por cambiar de plan sería perder trabajo real.
+ */
+export function replaceExercise(index: number, replacement: PlannedExercise): void {
+  if (!state) return;
+  if (index < 0 || index >= state.plan.length) return;
+  // Si ya estaba en el plan, se mueve en vez de duplicarse.
+  if (state.plan.some((p, i) => p.exerciseId === replacement.exerciseId && i !== index)) {
+    return;
+  }
+  const plan = state.plan.map((p, i) => (i === index ? replacement : p));
+  commit({ ...state, plan }, { sync: false });
+}
+
+/** Mueve un ejercicio en el orden del plan, arrastrando el índice actual. */
+export function moveExercise(index: number, delta: number): void {
+  if (!state) return;
+  const target = index + delta;
+  if (target < 0 || target >= state.plan.length) return;
+
+  const plan = [...state.plan];
+  [plan[index], plan[target]] = [plan[target], plan[index]];
+
+  // Si se movía el ejercicio en pantalla, la vista lo sigue.
+  const current =
+    state.currentExerciseIndex === index
+      ? target
+      : state.currentExerciseIndex === target
+        ? index
+        : state.currentExerciseIndex;
+
+  commit({ ...state, plan, currentExerciseIndex: current }, { sync: false });
+}
+
+/** Saca un ejercicio del plan. Sus series registradas se conservan. */
+export function removeExerciseFromPlan(index: number): void {
+  if (!state) return;
+  if (state.plan.length <= 1) return;
+  const plan = state.plan.filter((_, i) => i !== index);
+  const current = Math.min(state.currentExerciseIndex, plan.length - 1);
+  commit({ ...state, plan, currentExerciseIndex: current }, { sync: false });
+}
+
 export function setCurrentExercise(index: number): void {
   if (!state) return;
   // No se sincroniza: es estado de interfaz, no un dato del entrenamiento.
@@ -275,12 +341,11 @@ export function startRest(durationSec: number): void {
   );
 }
 
-export function addRest(extraSec: number): void {
+/** Suma o resta al descanso en curso. Nunca por debajo de 30 s. */
+export function addRest(deltaSec: number): void {
   if (!state || state.restDurationSec == null) return;
-  commit(
-    { ...state, restDurationSec: state.restDurationSec + extraSec },
-    { sync: false },
-  );
+  const next = Math.max(30, state.restDurationSec + deltaSec);
+  commit({ ...state, restDurationSec: next }, { sync: false });
 }
 
 export function stopRest(): void {

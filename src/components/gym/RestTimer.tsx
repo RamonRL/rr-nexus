@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Plus, SkipForward } from "lucide-react";
+import { Minus, Plus, SkipForward } from "lucide-react";
 import { playRestFinished } from "@/lib/beep";
 import { formatDuration } from "@/lib/gym";
 import { useCountdown } from "@/lib/use-elapsed";
@@ -26,6 +26,7 @@ export function RestTimer({
 }: {
   startedAtMs: number;
   durationSec: number;
+  /** Segundos a sumar; negativo para restar. */
   onAdd: (seconds: number) => void;
   onSkip: () => void;
 }) {
@@ -42,27 +43,33 @@ export function RestTimer({
     if (overdue <= 2) playRestFinished();
   }, [done, overdue, startedAtMs]);
 
-  const radius = 34;
+  const radius = 52;
   const circumference = 2 * Math.PI * radius;
 
   return (
-    <div className="flex items-center gap-5">
-      <div className="relative grid size-[5.5rem] shrink-0 place-items-center">
-        <svg viewBox="0 0 80 80" className="absolute inset-0 -rotate-90">
+    <div className="flex flex-col items-center gap-4 py-2">
+      <p className="font-mono text-[0.6rem] uppercase tracking-[0.3em] text-muted-foreground">
+        {done ? "Descanso terminado" : "Descanso"}
+      </p>
+
+      {/* El anillo manda: durante el descanso es lo único que se mira, muchas
+          veces desde el otro lado del banco. */}
+      <div className="relative grid size-[9.5rem] place-items-center">
+        <svg viewBox="0 0 120 120" className="absolute inset-0 -rotate-90">
           <circle
-            cx="40"
-            cy="40"
+            cx="60"
+            cy="60"
             r={radius}
             fill="none"
-            strokeWidth="4"
+            strokeWidth="6"
             className="stroke-surface-3"
           />
           <circle
-            cx="40"
-            cy="40"
+            cx="60"
+            cy="60"
             r={radius}
             fill="none"
-            strokeWidth="4"
+            strokeWidth="6"
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={circumference * (1 - progress)}
@@ -72,59 +79,78 @@ export function RestTimer({
             )}
           />
         </svg>
-        <span
-          className={cn(
-            "tabular relative font-display text-2xl leading-none",
-            done ? "text-success" : "text-foreground",
-          )}
-        >
-          {done ? "0:00" : formatDuration(remaining)}
+        <span className="relative flex flex-col items-center">
+          <span
+            className={cn(
+              "tabular font-display text-5xl leading-none",
+              done ? "text-success" : "text-foreground",
+            )}
+          >
+            {done ? "0:00" : formatDuration(remaining)}
+          </span>
+          <span className="tabular mt-1 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
+            {done ? (
+              overdue > 3 ? (
+                <>hace {formatDuration(overdue)}</>
+              ) : (
+                "a por la siguiente"
+              )
+            ) : (
+              <>de {formatDuration(durationSec)}</>
+            )}
+          </span>
         </span>
       </div>
 
-      <div className="min-w-0 flex-1">
-        <p className="font-mono text-[0.55rem] uppercase tracking-[0.28em] text-muted-foreground">
-          {done ? "Descanso terminado" : "Descanso"}
-        </p>
-        <p className="mt-1 font-editorial text-sm text-muted-foreground">
-          {done ? (
-            overdue > 3 ? (
-              <>
-                Terminó hace{" "}
-                {/* .tabular porque este número también avanza cada segundo: sin
-                    él los dígitos bailan al cambiar de ancho. */}
-                <strong className="tabular font-semibold text-foreground">
-                  {formatDuration(overdue)}
-                </strong>
-                .
-              </>
-            ) : (
-              "A por la siguiente."
-            )
-          ) : (
-            <>de {formatDuration(durationSec)}</>
-          )}
-        </p>
-
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            onClick={() => onAdd(30)}
-            className="no-touch-delay inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-2 font-mono text-[0.6rem] uppercase tracking-[0.18em] text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:border-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <Plus className="size-3.5" />
-            30 s
-          </button>
-          <button
-            type="button"
-            onClick={onSkip}
-            className="no-touch-delay inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-2 font-mono text-[0.6rem] uppercase tracking-[0.18em] text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:border-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <SkipForward className="size-3.5" />
-            {done ? "Cerrar" : "Saltar"}
-          </button>
-        </div>
+      <div className="flex w-full items-stretch gap-2">
+        <RestButton onClick={() => onAdd(-30)} disabled={durationSec <= 30} label="Restar 30 segundos">
+          <Minus className="size-4" />
+          30 s
+        </RestButton>
+        <RestButton onClick={() => onAdd(30)} label="Sumar 30 segundos">
+          <Plus className="size-4" />
+          30 s
+        </RestButton>
+        <RestButton onClick={onSkip} label={done ? "Cerrar el descanso" : "Saltar el descanso"} primary>
+          <SkipForward className="size-4" />
+          {done ? "Cerrar" : "Saltar"}
+        </RestButton>
       </div>
     </div>
+  );
+}
+
+function RestButton({
+  onClick,
+  disabled,
+  label,
+  primary,
+  children,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  label: string;
+  primary?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      className={cn(
+        "no-touch-delay flex h-14 flex-1 items-center justify-center gap-1.5 rounded-md border font-mono text-[0.62rem] uppercase tracking-[0.16em] outline-none",
+        "transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+        "active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-accent",
+        "disabled:pointer-events-none disabled:opacity-30",
+        "motion-reduce:transition-none motion-reduce:active:scale-100",
+        primary
+          ? "border-accent/60 bg-accent/10 text-foreground"
+          : "border-border bg-surface text-muted-foreground hover:border-accent/50 hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
   );
 }

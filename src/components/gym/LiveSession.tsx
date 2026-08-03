@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import type { PlannedExercise } from "@/db/gym-queries";
 import { Stepper } from "@/components/ui/stepper";
+import { ExerciseActions } from "@/components/gym/ExerciseActions";
 import { RestTimer } from "@/components/gym/RestTimer";
 import { playRecord } from "@/lib/beep";
 import {
@@ -51,7 +52,7 @@ const KIND_LABELS: { value: SetKind; label: string }[] = [
  * controles pasen de 44 px, y que el número que importa sea siempre el más grande
  * de la pantalla.
  */
-export function LiveSession() {
+export function LiveSession({ catalog = [] }: { catalog?: PlannedExercise[] }) {
   const router = useRouter();
   const session = useSyncExternalStore(
     store.subscribe,
@@ -80,16 +81,23 @@ export function LiveSession() {
 
   if (!session) return null;
   return (
-    <SessionScreen session={session} wakeStatus={wakeStatus} onLeave={() => router.push("/gimnasio")} />
+    <SessionScreen
+      session={session}
+      catalog={catalog}
+      wakeStatus={wakeStatus}
+      onLeave={() => router.push("/gimnasio")}
+    />
   );
 }
 
 function SessionScreen({
   session,
+  catalog,
   wakeStatus,
   onLeave,
 }: {
   session: store.LocalSession;
+  catalog: PlannedExercise[];
   wakeStatus: string;
   onLeave: () => void;
 }) {
@@ -277,14 +285,30 @@ function SessionScreen({
                 onSelect={(i) => store.setCurrentExercise(i)}
               />
 
-              <section className="mt-5">
-                <h1 className="font-display text-3xl leading-none">{current.name}</h1>
-                <p className="mt-2 font-mono text-[0.55rem] uppercase tracking-[0.24em] text-muted-foreground">
-                  {current.muscleGroup} · {current.targetSets} × {current.targetRepsMin}–
-                  {current.targetRepsMax}
-                </p>
+              <section className="mt-5 flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <h1 className="font-display text-3xl leading-none">{current.name}</h1>
+                  <p className="mt-2 font-mono text-[0.55rem] uppercase tracking-[0.24em] text-muted-foreground">
+                    {current.muscleGroup} · {current.targetSets} × {current.targetRepsMin}–
+                    {current.targetRepsMax}
+                  </p>
+                  <LastTime exercise={current} />
+                </div>
 
-                <LastTime exercise={current} />
+                <ExerciseActions
+                  plan={plan}
+                  index={index}
+                  catalog={catalog}
+                  loggedSets={
+                    setsForCurrent.filter((s) => s.kind !== "calentamiento").length
+                  }
+                  onAdjustSets={(delta) =>
+                    store.adjustPlannedSets(current.exerciseId, delta)
+                  }
+                  onMove={(delta) => store.moveExercise(index, delta)}
+                  onReplace={(exercise) => store.replaceExercise(index, exercise)}
+                  onRemove={() => store.removeExerciseFromPlan(index)}
+                />
               </section>
 
               <SetList
@@ -344,7 +368,9 @@ function SessionScreen({
       </div>
 
       {/* ── Barra de acción ──────────────────────────────────────────────── */}
-      <footer className="pb-safe shrink-0 border-t border-border bg-surface/95 px-4 pt-3 backdrop-blur">
+      {/* La barra de acción es lo que se toca entre series, así que se lleva el
+          tercio inferior entero: números grandes, botones de 4 rem y aire. */}
+      <footer className="pb-safe-min shrink-0 border-t border-border bg-surface/95 px-4 pt-5 backdrop-blur">
         <div className="mx-auto w-full max-w-2xl">
           {session.restStartedAtMs != null && session.restDurationSec != null ? (
             <RestTimer
@@ -354,7 +380,7 @@ function SessionScreen({
               onSkip={() => store.stopRest()}
             />
           ) : current ? (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-4">
               <div className="flex items-end gap-3">
                 <Stepper
                   className="flex-1"
@@ -364,6 +390,7 @@ function SessionScreen({
                   onChange={setWeight}
                   step={2.5}
                   decimals
+                  size="lg"
                 />
                 <Stepper
                   className="flex-1"
@@ -373,6 +400,7 @@ function SessionScreen({
                   step={1}
                   min={0}
                   max={100}
+                  size="lg"
                 />
               </div>
 
@@ -384,7 +412,7 @@ function SessionScreen({
                     onClick={() => setKind(k.value)}
                     aria-pressed={kind === k.value}
                     className={cn(
-                      "no-touch-delay flex-1 rounded-md border px-2 py-1.5 font-mono text-[0.55rem] uppercase tracking-[0.12em] outline-none",
+                      "no-touch-delay h-10 flex-1 rounded-md border px-2 font-mono text-[0.58rem] uppercase tracking-[0.12em] outline-none",
                       "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] focus-visible:ring-2 focus-visible:ring-accent",
                       kind === k.value
                         ? "border-accent/60 bg-accent/10 text-foreground"
@@ -403,15 +431,15 @@ function SessionScreen({
                     timing ? store.cancelLoadTimer() : store.startLoadTimer()
                   }
                   className={cn(
-                    "no-touch-delay flex h-14 w-28 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border outline-none",
+                    "no-touch-delay flex h-16 w-32 shrink-0 flex-col items-center justify-center gap-1 rounded-md border outline-none",
                     "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] focus-visible:ring-2 focus-visible:ring-accent",
                     timing
                       ? "border-accent bg-accent/10 text-foreground"
                       : "border-border bg-surface text-muted-foreground",
                   )}
                 >
-                  <Timer className="size-4" />
-                  <span className="tabular font-mono text-[0.6rem] uppercase tracking-[0.12em]">
+                  <Timer className="size-5" />
+                  <span className="tabular font-mono text-[0.62rem] uppercase tracking-[0.12em]">
                     {timing ? formatDuration(loadElapsed) : "Cronometrar"}
                   </span>
                 </button>
@@ -420,14 +448,14 @@ function SessionScreen({
                   type="button"
                   onClick={handleLog}
                   className={cn(
-                    "no-touch-delay flex h-14 flex-1 items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground shadow-accent outline-none",
+                    "no-touch-delay flex h-16 flex-1 items-center justify-center gap-2.5 rounded-md bg-primary text-primary-foreground shadow-accent outline-none",
                     "transition-transform duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.98]",
                     "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
                     "motion-reduce:transition-none motion-reduce:active:scale-100",
                   )}
                 >
-                  <Check className="size-5" strokeWidth={3} />
-                  <span className="font-mono text-[0.7rem] uppercase tracking-[0.2em]">
+                  <Check className="size-6" strokeWidth={3} />
+                  <span className="font-mono text-[0.78rem] uppercase tracking-[0.2em]">
                     {timing ? "Terminar serie" : "Registrar"}
                   </span>
                 </button>

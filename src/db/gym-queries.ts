@@ -363,6 +363,67 @@ export async function getRoutinePlan(routineSlug: string | null): Promise<{
 }
 
 /**
+ * El catálogo entero resuelto como plan: cada ejercicio con lo que hiciste la
+ * última vez, el peso sugerido y sus récords.
+ *
+ * Se manda con la pantalla de sesión para que **cambiar un ejercicio sobre la
+ * marcha funcione sin cobertura**: en el gimnasio, la máquina ocupada no espera a
+ * que haya red. El coste es una consulta más (el contexto de los ~74 ejercicios
+ * se resuelve de golpe, no uno por uno) y unas decenas de kilobytes en la carga.
+ */
+export async function getCatalogPlan(): Promise<PlannedExercise[]> {
+  return safe(
+    "getCatalogPlan",
+    async () => {
+      const rows = await db
+        .select()
+        .from(exercises)
+        .where(isNull(exercises.archivedAt))
+        .orderBy(exercises.muscleGroup, exercises.name);
+
+      if (rows.length === 0) return [];
+
+      const context = await getExerciseContext(
+        rows.map((r) => r.id),
+        { days: 180 },
+      );
+
+      return rows.map((e) => {
+        const ctx = context.get(e.id) ?? {
+          lastSets: [],
+          lastDate: null,
+          records: NO_RECORDS,
+        };
+        const suggestion = e.isBodyweight
+          ? null
+          : nextTargetWeight(ctx.lastSets, 12, plateStep(e.equipment));
+
+        return {
+          exerciseId: e.id,
+          slug: e.slug,
+          name: e.name,
+          muscleGroup: e.muscleGroup,
+          pattern: e.pattern,
+          isBodyweight: e.isBodyweight,
+          restSec: e.defaultRestSec,
+          // Valores por defecto razonables: al meter un ejercicio a mano no hay
+          // rutina que dicte ni series ni rango.
+          targetSets: 3,
+          targetRepsMin: 8,
+          targetRepsMax: 12,
+          lastSets: ctx.lastSets,
+          lastDate: ctx.lastDate,
+          suggestedWeightKg: suggestion?.weightKg ?? null,
+          suggestUp: suggestion?.suggestUp ?? false,
+          records: ctx.records,
+        };
+      });
+    },
+    [],
+  );
+}
+
+/**
  * Salto de carga razonable al progresar, según el material.
  *
  * No es lo mismo subir una barra que una máquina: las mancuernas del gimnasio van

@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Delta, PositionChip } from "@/components/fantasy/bits";
 import { PriceChart } from "@/components/fantasy/PriceChart";
+import { PriceMoves } from "@/components/fantasy/PriceMoves";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
 import { getFantasyPlayerDetail } from "@/db/fantasy-queries";
-import { fantasyEuros, formatCountdown, pointsPerMillion } from "@/lib/fantasy";
-import { nowSeconds } from "@/lib/today";
+import { dailyMoves, fantasyEuros, formatCountdown, pointsPerMillion } from "@/lib/fantasy";
+import { nowSeconds, today } from "@/lib/today";
 import { cn } from "@/rr-design/components/cn";
 
 export async function generateMetadata({
@@ -34,6 +35,9 @@ export default async function FantasyPlayerPage({
   if (!p) notFound();
 
   const now = nowSeconds();
+  // Diez días es lo que cabe de un vistazo sin scroll y cubre dos ciclos de
+  // mercado completos, que es el horizonte con el que se decide un fichaje.
+  const moves = dailyMoves(p.series, 10);
   const locked = p.lockedUntil != null && p.lockedUntil > now;
   const totalPoints = p.weekPoints.reduce((s, w) => s + w.points, 0);
   const ppm = pointsPerMillion(totalPoints || (p.lastSeasonPoints ?? 0), p.marketValue);
@@ -123,6 +127,16 @@ export default async function FantasyPlayerPage({
         <div className="rounded-lg border border-border bg-surface p-4 sm:p-6">
           <PriceChart series={p.series} />
         </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <Eyebrow>Día a día</Eyebrow>
+          <p className="font-editorial text-xs text-muted-foreground">
+            Variación y precio de cierre
+          </p>
+        </div>
+        <PriceMoves moves={moves} today={today()} />
       </section>
 
       {p.listing ? (

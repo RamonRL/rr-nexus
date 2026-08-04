@@ -356,6 +356,61 @@ export function priceDelta(
   return { abs, pct };
 }
 
+export type DailyMove = {
+  date: string;
+  /** Precio al cerrar ese día. */
+  marketValue: number;
+  /** Diferencia con el día anterior del que haya dato. */
+  delta: number;
+};
+
+/**
+ * La variación día a día, del más reciente al más antiguo.
+ *
+ * Se compara contra el **día anterior con dato**, no contra la fecha natural
+ * anterior: la serie tiene huecos (un jugador que entra a mitad de temporada no
+ * tiene precio antes, y algunos días el API devuelve menos jugadores). Restar
+ * contra un hueco daría una variación falsa de golpe.
+ *
+ * El día más antiguo de la serie nunca aparece, porque no hay nada con lo que
+ * compararlo — inventarle un cero sería mentir.
+ */
+export function dailyMoves(series: PricePoint[], limit = 10): DailyMove[] {
+  if (series.length < 2) return [];
+
+  const sorted = [...series].sort((a, b) => a.date.localeCompare(b.date));
+  const moves: DailyMove[] = [];
+
+  for (let i = sorted.length - 1; i > 0 && moves.length < limit; i -= 1) {
+    moves.push({
+      date: sorted[i].date,
+      marketValue: sorted[i].marketValue,
+      delta: sorted[i].marketValue - sorted[i - 1].marketValue,
+    });
+  }
+
+  return moves;
+}
+
+/**
+ * Etiqueta de un día en relación a hoy: "Hoy", "Ayer" o la fecha corta.
+ *
+ * `today` entra por parámetro para que la función sea pura: leer el reloj aquí
+ * dentro haría que el mismo dato se pintara distinto según cuándo se renderice.
+ */
+export function relativeDayLabel(iso: string, today: string): string {
+  if (iso === today) return "Hoy";
+
+  // Mediodía UTC para que restar un día no se cruce con el cambio de hora.
+  const previous = new Date(`${today}T12:00:00Z`);
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  if (iso === previous.toISOString().slice(0, 10)) return "Ayer";
+
+  return new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short" }).format(
+    new Date(`${iso}T12:00:00Z`),
+  );
+}
+
 /**
  * Puntos por millón de euros. La métrica de eficiencia que decide un fichaje:
  * un jugador de 20 M€ con 60 puntos rinde peor que uno de 5 M€ con 25.

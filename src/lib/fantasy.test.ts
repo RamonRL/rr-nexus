@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIVITY,
   clauseTargets,
+  dailyMoves,
   fantasyEuros,
   formatCountdown,
   type LedgerEvent,
@@ -10,6 +11,7 @@ import {
   moneyMoved,
   pointsPerMillion,
   priceDelta,
+  relativeDayLabel,
   replayLedger,
   totalEarned,
   totalSpent,
@@ -370,6 +372,42 @@ describe("precios", () => {
   it("ordena la serie aunque llegue desordenada", () => {
     const revuelta = [series[2], series[0], series[1]];
     expect(priceDelta(revuelta).abs).toBe(1_000_000);
+  });
+
+  it("la variación diaria va del más reciente al más antiguo", () => {
+    const moves = dailyMoves(series);
+    expect(moves.map((m) => m.date)).toEqual(["2026-08-03", "2026-08-02"]);
+    expect(moves[0].delta).toBe(1_000_000);
+    expect(moves[0].marketValue).toBe(12_000_000);
+  });
+
+  it("el día más antiguo no aparece: no hay con qué compararlo", () => {
+    expect(dailyMoves(series).some((m) => m.date === "2026-08-01")).toBe(false);
+    expect(dailyMoves([series[0]])).toEqual([]);
+    expect(dailyMoves([])).toEqual([]);
+  });
+
+  it("respeta el límite y ordena aunque llegue revuelta", () => {
+    expect(dailyMoves(series, 1)).toHaveLength(1);
+    expect(dailyMoves([series[2], series[0], series[1]], 1)[0].date).toBe("2026-08-03");
+  });
+
+  it("compara contra el día anterior CON DATO, no contra la fecha anterior", () => {
+    // Falta el 2 de agosto: el 3 debe restar contra el 1, no contra un hueco.
+    const conHueco = [
+      { date: "2026-08-01", marketValue: 10_000_000 },
+      { date: "2026-08-03", marketValue: 12_000_000 },
+    ];
+    expect(dailyMoves(conHueco)[0].delta).toBe(2_000_000);
+  });
+
+  it("etiqueta los días relativos a hoy", () => {
+    const hoy = "2026-08-04";
+    expect(relativeDayLabel("2026-08-04", hoy)).toBe("Hoy");
+    expect(relativeDayLabel("2026-08-03", hoy)).toBe("Ayer");
+    expect(relativeDayLabel("2026-08-02", hoy)).toContain("2");
+    // Cruzar el cambio de mes no puede romper el cálculo de "ayer".
+    expect(relativeDayLabel("2026-07-31", "2026-08-01")).toBe("Ayer");
   });
 
   it("puntos por millón", () => {

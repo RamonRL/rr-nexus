@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { NavUnderline } from "@/components/NavProgress";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -44,7 +45,7 @@ export function SubTabs() {
               href={tab.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 outline-none",
+                "relative -mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 outline-none",
                 "font-mono text-[0.62rem] uppercase tracking-[0.18em]",
                 "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
                 "focus-visible:ring-2 focus-visible:ring-accent",
@@ -54,6 +55,7 @@ export function SubTabs() {
               )}
             >
               {tab.label}
+              <NavUnderline />
             </Link>
           );
         })}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import type { NavItem } from "@/components/nav-config";
+import { NavIcon } from "@/components/NavProgress";
 import { modStyle } from "@/components/patterns/module";
 import { cn } from "@/rr-design/components/cn";
 
@@ -50,7 +51,9 @@ export function ModuleRow({
           dim && "opacity-50",
         )}
       />
-      <Icon className={cn("text-mod size-4 shrink-0", dim && "opacity-60")} />
+      <NavIcon spinnerClassName="size-4">
+        <Icon className={cn("text-mod size-4 shrink-0", dim && "opacity-60")} />
+      </NavIcon>
 
       <span className="min-w-0 flex-1 truncate font-mono text-[0.72rem] uppercase tracking-[0.14em] text-foreground">
         {item.label}

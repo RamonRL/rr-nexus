@@ -8,6 +8,8 @@ import { ChevronsLeft, ChevronsRight, Menu, X } from "lucide-react";
 import hlogoImg from "@/assets/brand/hlogo.png";
 import logoImg from "@/assets/brand/logo.png";
 import { CommandPalette, openPalette } from "@/components/CommandPalette";
+import { NavIcon, NavProgressProvider } from "@/components/NavProgress";
+import { PageTransition } from "@/components/PageTransition";
 import { SessionBanner } from "@/components/gym/SessionBanner";
 import {
   activeHref,
@@ -119,12 +121,14 @@ function NavLink({
           className="bg-mod absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r"
         />
       ) : null}
-      <Icon
-        className={cn(
-          "size-4 shrink-0 transition-colors duration-150",
-          isActive ? "text-mod" : "text-muted-foreground group-hover:text-foreground",
-        )}
-      />
+      <NavIcon spinnerClassName="size-4">
+        <Icon
+          className={cn(
+            "size-4 shrink-0 transition-colors duration-150",
+            isActive ? "text-mod" : "text-muted-foreground group-hover:text-foreground",
+          )}
+        />
+      </NavIcon>
       {!collapsed ? (
         <>
           <span className="min-w-0 flex-1 truncate font-mono text-[0.78rem] uppercase tracking-[0.13em]">
@@ -210,8 +214,11 @@ export function AppShell({
   const primary = allNavItems.filter((i) => i.primary).slice(0, 4);
 
   return (
-    // z-[2] para quedar por encima del grano, que va en z-1 (theme.css).
-    <div className="relative z-[2] flex min-h-dvh">
+    <NavProgressProvider>
+      {/* z-[2] para quedar por encima del grano, que va en z-1 (theme.css).
+          shell-in: el armazón aparece cuando el splash de la raíz cede el sitio.
+          Solo se ejecuta una vez, porque este componente no se remonta al navegar. */}
+      <div className="shell-in relative z-[2] flex min-h-dvh">
       <CommandPalette externalUrls={externalUrls} />
 
       {/* ── Sidebar de escritorio ── */}
@@ -271,7 +278,7 @@ export function AppShell({
         <SessionBanner />
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 pb-28 sm:px-6 md:pb-14 lg:px-8">
-          {children}
+          <PageTransition>{children}</PageTransition>
         </main>
 
         <footer className="mx-auto w-full max-w-6xl px-4 pb-28 sm:px-6 md:pb-8 lg:px-8">
@@ -297,7 +304,9 @@ export function AppShell({
               aria-current={isActive ? "page" : undefined}
               className="flex flex-1 flex-col items-center gap-1 py-2.5 text-[0.58rem] outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <Icon className={cn("size-5", isActive ? "text-mod" : "text-muted-foreground")} />
+              <NavIcon spinnerClassName="size-5">
+                <Icon className={cn("size-5", isActive ? "text-mod" : "text-muted-foreground")} />
+              </NavIcon>
               <span
                 className={cn(
                   "font-mono uppercase tracking-[0.12em]",
@@ -351,7 +360,8 @@ export function AppShell({
           </div>
         </div>
       ) : null}
-    </div>
+      </div>
+    </NavProgressProvider>
   );
 }
 

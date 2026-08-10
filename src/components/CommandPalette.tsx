@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { Command } from "cmdk";
 import { ArrowUpRight, CornerDownLeft, Search } from "lucide-react";
 import {
@@ -10,6 +10,7 @@ import {
   navGroups,
   settingsItem,
 } from "@/components/nav-config";
+import { PendingReporter } from "@/components/NavProgress";
 import { modStyle } from "@/components/patterns/module";
 
 /**
@@ -70,6 +71,7 @@ export function CommandPalette({
   externalUrls?: Record<ExternalSystem, string | null>;
 }) {
   const router = useRouter();
+  const [navigating, startNav] = useTransition();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -90,12 +92,17 @@ export function CommandPalette({
     };
   }, []);
 
+  /**
+   * La paleta navega con router.push y por tanto es invisible a useLinkStatus.
+   * Envolverlo en una transición da el estado pendiente que se reporta al mismo
+   * canal que los enlaces, para que el velo del contenido también se entere.
+   */
   const go = useCallback(
     (href: string) => {
       setOpen(false);
-      router.push(href);
+      startNav(() => router.push(href));
     },
-    [router],
+    [router, startNav],
   );
 
   const openExternal = useCallback((url: string) => {
@@ -108,6 +115,11 @@ export function CommandPalette({
   );
 
   return (
+    <>
+      {/* Fuera del diálogo a propósito: la paleta se cierra antes de navegar, y
+          dentro el reporter se desmontaría con ella sin llegar a avisar. */}
+      <PendingReporter pending={navigating} />
+
     <Command.Dialog
       open={open}
       onOpenChange={setOpen}
@@ -219,6 +231,7 @@ export function CommandPalette({
         ) : null}
       </Command.List>
     </Command.Dialog>
+    </>
   );
 }
 

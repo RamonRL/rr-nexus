@@ -516,7 +516,17 @@ export function pointsPerMillion(points: number, marketValue: number): number {
 export function fantasyEuros(value: number): string {
   const abs = Math.abs(value);
   if (abs >= 1_000_000) {
-    return `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 }).format(value / 1_000_000)} M`;
+    // Dos decimales **siempre**, incluso cuando son ceros: en una columna de
+    // millones, "100,00 M" y "12,30 M" alinean la coma y la de miles; "100 M"
+    // frente a "12,3 M" no, y una tabla de dinero se lee por la coma.
+    //
+    // Con un solo decimal, además, dos cláusulas que difieren en cientos de
+    // miles salían idénticas en pantalla — y en esta sección esa diferencia es
+    // dinero de verdad.
+    return `${new Intl.NumberFormat("es-ES", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value / 1_000_000)} M`;
   }
   if (abs >= 1_000) {
     return `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(value / 1_000)} k`;

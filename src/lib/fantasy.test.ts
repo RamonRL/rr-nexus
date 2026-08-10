@@ -532,10 +532,23 @@ describe("precios", () => {
 });
 
 describe("formato", () => {
-  it("abrevia los millones", () => {
-    expect(fantasyEuros(12_300_000)).toBe("12,3 M");
-    expect(fantasyEuros(-4_000_000)).toBe("-4 M");
+  it("los millones llevan siempre dos decimales", () => {
+    expect(fantasyEuros(12_300_000)).toBe("12,30 M");
+    expect(fantasyEuros(-4_000_000)).toBe("-4,00 M");
+    expect(fantasyEuros(100_000_000)).toBe("100,00 M");
+    // Dos cifras que con un decimal se veían iguales ahora se distinguen.
+    expect(fantasyEuros(15_618_000)).toBe("15,62 M");
+    expect(fantasyEuros(15_649_000)).toBe("15,65 M");
+  });
+
+  it("los miles y las unidades se quedan sin decimales", () => {
     expect(fantasyEuros(250_000)).toBe("250 k");
+    expect(fantasyEuros(-123_400)).toBe("-123 k");
+    // Justo por debajo del millón se queda en miles y redondea a "1000 k".
+    // Es una ventana de quinientos euros y se prefiere así a meter una rama
+    // que decida el umbral después de redondear.
+    expect(fantasyEuros(999_999)).toBe("1000 k");
+    expect(fantasyEuros(750)).toBe("750");
     expect(fantasyEuros(0)).toBe("0");
   });
 

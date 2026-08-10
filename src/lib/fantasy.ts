@@ -38,7 +38,16 @@ export const ACTIVITY = {
 } as const;
 
 /** En qué cubo de la contabilidad cae cada tipo. */
-export type LedgerBucket = "mercado" | "fichaje" | "clausula" | "premio";
+export type LedgerBucket =
+  | "mercado"
+  | "fichaje"
+  | "clausula"
+  | "premio"
+  /**
+   * Lo pagado por reforzar cláusulas a mano. No sale del feed de actividad —
+   * el juego no lo publica— sino de comparar las fotos diarias de plantilla.
+   */
+  | "refuerzo";
 
 const BUCKETS: Record<number, LedgerBucket> = {
   [ACTIVITY.COMPRA]: "mercado",
@@ -126,7 +135,7 @@ export type LedgerResult = {
 };
 
 function emptyBuckets(): Record<LedgerBucket, number> {
-  return { mercado: 0, fichaje: 0, clausula: 0, premio: 0 };
+  return { mercado: 0, fichaje: 0, clausula: 0, premio: 0, refuerzo: 0 };
 }
 
 /* ── El replay ───────────────────────────────────────────────────────────── */
@@ -143,6 +152,11 @@ export function replayLedger(
   events: LedgerEvent[],
   managers: ManagerSeed[],
   teamValues: Record<string, number> = {},
+  /**
+   * Refuerzos de cláusula ya clasificados, con su coste. Entran aparte porque
+   * no vienen del feed: se deducen de las fotos diarias de plantilla.
+   */
+  clauseCosts: { teamId: string; at: number; cost: number }[] = [],
 ): LedgerResult {
   const acc = new Map<
     string,
@@ -220,6 +234,17 @@ export function replayLedger(
     }
   }
 
+  // Los refuerzos se aplican después de los eventos: no compiten por el orden
+  // porque no son operaciones de mercado, son un cargo del día.
+  for (const raise of [...clauseCosts].sort((a, b) => a.at - b.at)) {
+    if (raise.cost <= 0) continue;
+    const m = acc.get(raise.teamId);
+    if (!m) continue;
+    m.spent.refuerzo += raise.cost;
+    m.cash -= raise.cost;
+    m.history.push({ at: raise.at, balance: m.cash });
+  }
+
   const rows: ManagerLedger[] = [...acc.values()].map((m) => {
     const teamValue = teamValues[m.seed.teamId] ?? 0;
     const netWorth = m.cash + teamValue;
@@ -253,7 +278,7 @@ export function replayLedger(
 
 /** Total gastado por un mánager, sumando todos los cubos. */
 export function totalSpent(m: ManagerLedger): number {
-  return m.spent.mercado + m.spent.fichaje + m.spent.clausula;
+  return m.spent.mercado + m.spent.fichaje + m.spent.clausula + m.spent.refuerzo;
 }
 
 /** Total ingresado, premios incluidos. */
@@ -354,6 +379,68 @@ export function priceDelta(
   const abs = last.marketValue - prev.marketValue;
   const pct = prev.marketValue === 0 ? 0 : (abs / prev.marketValue) * 100;
   return { abs, pct };
+}
+
+/* ── Refuerzo de cláusula ────────────────────────────────────────────────── */
+
+/**
+ * Por cada euro pagado, la cláusula sube dos. Así que el coste de un refuerzo
+ * es la mitad de lo que ha subido la cláusula.
+ */
+export const CLAUSE_PAYMENT_RATIO = 2;
+
+export type ClauseChange = {
+  /** Cuánto ha subido la cláusula en total. */
+  rise: number;
+  /** La parte que se explica sola porque el jugador vale más. Gratis. */
+  automatic: number;
+  /** La parte que alguien ha pagado por subirla. */
+  manual: number;
+  /** Lo que le costó al dueño: la mitad de la parte manual. */
+  cost: number;
+};
+
+/**
+ * Distingue una cláusula que sube sola de una que alguien ha reforzado pagando.
+ *
+ * **La ley del juego, deducida de siete días de capturas reales:** la cláusula
+ * es `máx(precio del jugador, un suelo fijado al adquirirlo)`. De ahí que un
+ * jugador de la plantilla inicial tenga la cláusula congelada durante días —su
+ * suelo está muy por encima de su precio— mientras que uno recién comprado la
+ * tenga clavada a su valor y suba con él.
+ *
+ * Por tanto la base contra la que medir es `máx(precio de hoy, cláusula de
+ * ayer)`: es lo máximo que la cláusula puede valer hoy sin que nadie haya
+ * pagado. Todo lo que la supere es un refuerzo, y **solo eso** se cobra.
+ *
+ * El primer modelo que escribí suponía que la cláusula crecía proporcional al
+ * precio, y era falso: detectaba refuerzos en los mismos jugadores todos los
+ * días y habría cobrado millones que nadie pagó.
+ */
+export function classifyClauseChange({
+  clauseBefore,
+  clauseAfter,
+  priceAfter,
+}: {
+  clauseBefore: number;
+  clauseAfter: number;
+  /** Precio del jugador el día de la cláusula nueva. */
+  priceAfter: number;
+}): ClauseChange {
+  const rise = clauseAfter - clauseBefore;
+
+  // Techo de lo que la cláusula puede valer hoy sin intervención del dueño.
+  const baseline = Math.max(priceAfter, clauseBefore);
+  const manual = Math.max(0, clauseAfter - baseline);
+
+  return {
+    rise,
+    // Una bajada de cláusula no es "automático negativo": es que el precio ha
+    // caído por debajo del suelo, y eso no mueve dinero en ningún sentido.
+    automatic: rise - manual,
+    manual,
+    cost: Math.round(manual / CLAUSE_PAYMENT_RATIO),
+  };
 }
 
 export type DailyMove = {

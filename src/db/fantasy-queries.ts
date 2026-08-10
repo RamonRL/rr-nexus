@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   fantasyActivity,
+  fantasyClauseRaises,
   fantasyManagers,
   fantasyMarket,
   fantasyPlayers,
@@ -124,6 +125,18 @@ export async function getFantasyLedger(): Promise<LedgerView> {
         }
       }
 
+      // Los refuerzos de cláusula no vienen del feed: el juego no los publica.
+      // Se deducen de las fotos diarias y se cobran aquí, a mitad de lo que
+      // subió la cláusula, porque suben en relación uno a dos.
+      const raises = await db.select().from(fantasyClauseRaises);
+      const clauseCosts = raises.map((r) => ({
+        teamId: r.teamId,
+        // Mediodía del día detectado: no se sabe la hora exacta del pago, y
+        // colocarlo a mediodía lo deja dentro de su día en la gráfica.
+        at: Math.floor(new Date(`${r.date}T12:00:00Z`).getTime() / 1000),
+        cost: r.cost,
+      }));
+
       const result = replayLedger(
         events as LedgerEvent[],
         managers.map((m) => ({
@@ -132,6 +145,7 @@ export async function getFantasyLedger(): Promise<LedgerView> {
           initialBudget: m.initialBudget,
         })),
         teamValues,
+        clauseCosts,
       );
 
       return {
@@ -795,18 +809,27 @@ export async function getFantasyChanges(topN = 5): Promise<ChangesView> {
         const nameOf = new Map(managers.map((m) => [m.teamId, m.managerName]));
         const beforeOf = new Map(before.map((s) => [s.playerId, s]));
 
+        // Los refuerzos NO se calculan comparando cláusulas a pelo: la mayoría
+        // de las subidas son automáticas —la cláusula sigue al precio— y no
+        // cuestan nada. Solo se listan los que la ingesta ha confirmado como
+        // pagados, y se muestra el coste, no la subida.
+        const paid = await db
+          .select()
+          .from(fantasyClauseRaises)
+          .where(eq(fantasyClauseRaises.date, sqTo));
+        for (const r of paid) {
+          clauseRaises.push(
+            ...row(
+              r.playerId,
+              `${nameOf.get(r.teamId) ?? "alguien"} pagó por reforzarla`,
+              r.cost,
+            ),
+          );
+        }
+
         for (const s of now_) {
           const prev = beforeOf.get(s.playerId);
           if (!prev) continue;
-          if (s.buyoutClause != null && prev.buyoutClause != null && s.buyoutClause !== prev.buyoutClause) {
-            clauseRaises.push(
-              ...row(
-                s.playerId,
-                `${nameOf.get(s.teamId) ?? "alguien"} subió su cláusula`,
-                s.buyoutClause - prev.buyoutClause,
-              ),
-            );
-          }
           if (s.teamId !== prev.teamId) {
             moves.push(
               ...row(

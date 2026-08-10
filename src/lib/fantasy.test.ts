@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACTIVITY,
+  classifyClauseChange,
   clauseTargets,
   dailyMoves,
   fantasyEuros,
@@ -292,6 +293,119 @@ describe("agregados de la tabla", () => {
   it("el dinero movido no cuenta los premios", () => {
     // 10 M del 1 comprando + 20 M del 2 clausulando.
     expect(moneyMoved(r.managers)).toBe(30_000_000);
+  });
+});
+
+describe("classifyClauseChange", () => {
+  it("una cláusula congelada no cuesta nada", () => {
+    // Caso real: jugador de plantilla inicial con el suelo muy por encima del
+    // precio. Su cláusula no se movió en siete días seguidos.
+    const c = classifyClauseChange({
+      clauseBefore: 15_618_000,
+      clauseAfter: 15_618_000,
+      priceAfter: 8_669_000,
+    });
+    expect(c.rise).toBe(0);
+    expect(c.manual).toBe(0);
+    expect(c.cost).toBe(0);
+  });
+
+  it("una cláusula que solo sigue al precio no cuesta nada", () => {
+    // Jugador recién comprado: cláusula clavada a su valor, y el valor sube.
+    const c = classifyClauseChange({
+      clauseBefore: 3_300_000,
+      clauseAfter: 3_363_000,
+      priceAfter: 3_363_000,
+    });
+    expect(c.rise).toBe(63_000);
+    expect(c.automatic).toBe(63_000);
+    expect(c.manual).toBe(0);
+    expect(c.cost).toBe(0);
+  });
+
+  it("un refuerzo a mano cuesta la mitad de lo que sube", () => {
+    // El ejemplo de Ramon: sube 4,5 M ⇒ pagó 2,25 M.
+    const c = classifyClauseChange({
+      clauseBefore: 15_618_000,
+      clauseAfter: 20_118_000,
+      priceAfter: 8_669_000,
+    });
+    expect(c.rise).toBe(4_500_000);
+    expect(c.manual).toBe(4_500_000);
+    expect(c.cost).toBe(2_250_000);
+  });
+
+  it("separa la parte automática de la reforzada cuando van juntas", () => {
+    // El precio sube a 4 M (la cláusula habría llegado sola ahí) y además la
+    // deja en 6 M: solo los 2 M de exceso se cobran.
+    const c = classifyClauseChange({
+      clauseBefore: 3_000_000,
+      clauseAfter: 6_000_000,
+      priceAfter: 4_000_000,
+    });
+    expect(c.rise).toBe(3_000_000);
+    expect(c.automatic).toBe(1_000_000);
+    expect(c.manual).toBe(2_000_000);
+    expect(c.cost).toBe(1_000_000);
+  });
+
+  it("una cláusula que baja no cobra ni abona nada", () => {
+    const c = classifyClauseChange({
+      clauseBefore: 10_000_000,
+      clauseAfter: 9_000_000,
+      priceAfter: 9_000_000,
+    });
+    expect(c.rise).toBe(-1_000_000);
+    expect(c.manual).toBe(0);
+    expect(c.cost).toBe(0);
+  });
+
+  it("un importe impar se redondea al euro", () => {
+    const c = classifyClauseChange({
+      clauseBefore: 1_000_000,
+      clauseAfter: 1_000_001,
+      priceAfter: 0,
+    });
+    expect(c.manual).toBe(1);
+    expect(c.cost).toBe(1);
+  });
+});
+
+describe("refuerzos en el libro mayor", () => {
+  it("el coste del refuerzo se resta de la caja y va a su cubo", () => {
+    const r = replayLedger([], MANAGERS, {}, [
+      { teamId: "1", at: 100, cost: 2_250_000 },
+    ]);
+    expect(of(r, "1").cash).toBe(97_750_000);
+    expect(of(r, "1").spent.refuerzo).toBe(2_250_000);
+    // No es una operación de mercado: no cuenta como tal.
+    expect(of(r, "1").operations).toBe(0);
+    expect(of(r, "1").history).toEqual([{ at: 100, balance: 97_750_000 }]);
+  });
+
+  it("un refuerzo de coste cero no ensucia el histórico", () => {
+    const r = replayLedger([], MANAGERS, {}, [{ teamId: "1", at: 100, cost: 0 }]);
+    expect(of(r, "1").cash).toBe(100_000_000);
+    expect(of(r, "1").history).toEqual([]);
+  });
+
+  it("un refuerzo de un equipo desconocido se ignora", () => {
+    const r = replayLedger([], MANAGERS, {}, [
+      { teamId: "99", at: 100, cost: 5_000_000 },
+    ]);
+    expect(r.managers).toHaveLength(3);
+    expect(of(r, "1").cash).toBe(100_000_000);
+  });
+
+  it("el refuerzo cuenta como gasto en el total", () => {
+    const r = replayLedger(
+      [ev({ eventKey: "a:0", activityTypeId: ACTIVITY.COMPRA, toTeamId: "1", amount: 1_000_000 })],
+      MANAGERS,
+      {},
+      [{ teamId: "1", at: 200, cost: 500_000 }],
+    );
+    expect(totalSpent(of(r, "1"))).toBe(1_500_000);
+    expect(of(r, "1").cash).toBe(98_500_000);
   });
 });
 

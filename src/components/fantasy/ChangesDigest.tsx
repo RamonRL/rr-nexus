@@ -19,7 +19,7 @@ export function ChangesDigest({ changes }: { changes: ChangesView }) {
   const blocks = [
     { key: "risers", title: "Más suben", icon: TrendingUp, rows: changes.risers, tone: "success" as const },
     { key: "fallers", title: "Más bajan", icon: TrendingDown, rows: changes.fallers, tone: "danger" as const },
-    { key: "clauses", title: "Cláusulas reforzadas", icon: Gavel, rows: changes.clauseRaises, tone: "warning" as const },
+    { key: "clauses", title: "Cláusulas pagadas", icon: Gavel, rows: changes.clauseRaises, tone: "warning" as const },
     { key: "listings", title: "Salen al mercado", icon: ShoppingBag, rows: changes.newListings, tone: "muted" as const },
     { key: "moves", title: "Cambian de dueño", icon: ArrowLeftRight, rows: changes.moves, tone: "muted" as const },
   ].filter((b) => b.rows.length > 0);

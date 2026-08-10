@@ -1,9 +1,10 @@
 import "server-only";
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activityLog,
   fantasyActivity,
+  fantasyClauseRaises,
   fantasyManagers,
   fantasyMarket,
   fantasyPlayers,
@@ -26,7 +27,7 @@ import {
   fetchWeekStats,
   fetchTeam,
 } from "@/lib/bridges/fantasy";
-import { ACTIVITY } from "@/lib/fantasy";
+import { ACTIVITY, classifyClauseChange } from "@/lib/fantasy";
 import { today } from "@/lib/today";
 
 /**
@@ -48,6 +49,7 @@ const DEFAULT_BUDGET = 100_000_000;
 const MAX_ACTIVITY_PAGES = 40;
 
 export type SyncKind =
+  | "clauses"
   | "points"
   | "managers"
   | "activity"
@@ -581,6 +583,113 @@ export async function syncSquads(leagueId: string): Promise<SyncOutcome> {
   });
 }
 
+/* ── Refuerzos de cláusula ───────────────────────────────────────────────── */
+
+/**
+ * Detecta quién ha pagado por subir una cláusula, comparando las dos últimas
+ * fotos de plantilla.
+ *
+ * Es la única vía: el juego no emite ningún evento cuando alguien refuerza. Y
+ * hay que separarlo de la subida automática con cuidado, porque cobrar de más
+ * a un rival descuadra su saldo para el resto de la temporada.
+ *
+ * Se recorre **todas** las parejas de fotos consecutivas y no solo las dos
+ * últimas, para que una recaptura o un día perdido no deje un refuerzo sin
+ * detectar. Es idempotente por `(date, playerId)`.
+ */
+export async function syncClauseRaises(): Promise<SyncOutcome> {
+  const dates = (
+    await db
+      .selectDistinct({ date: fantasySquads.date })
+      .from(fantasySquads)
+      .orderBy(fantasySquads.date)
+  ).map((r) => r.date);
+
+  if (dates.length < 2) {
+    return record({
+      kind: "clauses",
+      ok: true,
+      rows: 0,
+      detail: "hacen falta dos fotos para comparar",
+    });
+  }
+
+  const snapshot = async (date: string) =>
+    db
+      .select({
+        playerId: fantasySquads.playerId,
+        teamId: fantasySquads.teamId,
+        clause: fantasySquads.buyoutClause,
+        price: fantasyPrices.marketValue,
+      })
+      .from(fantasySquads)
+      .leftJoin(
+        fantasyPrices,
+        and(
+          eq(fantasyPrices.playerId, fantasySquads.playerId),
+          eq(fantasyPrices.date, fantasySquads.date),
+        ),
+      )
+      .where(eq(fantasySquads.date, date));
+
+  const raises: (typeof fantasyClauseRaises.$inferInsert)[] = [];
+  let previous = new Map((await snapshot(dates[0])).map((r) => [r.playerId, r]));
+
+  for (let i = 1; i < dates.length; i += 1) {
+    const current = await snapshot(dates[i]);
+
+    for (const row of current) {
+      const before = previous.get(row.playerId);
+      if (!before) continue;
+      // Un cambio de dueño no es un refuerzo: la cláusula se recalcula sola.
+      if (before.teamId !== row.teamId) continue;
+      if (before.clause == null || row.clause == null || row.price == null) continue;
+
+      const change = classifyClauseChange({
+        clauseBefore: before.clause,
+        clauseAfter: row.clause,
+        priceAfter: row.price,
+      });
+      if (change.cost <= 0) continue;
+
+      raises.push({
+        date: dates[i],
+        playerId: row.playerId,
+        teamId: row.teamId,
+        clauseBefore: before.clause,
+        clauseAfter: row.clause,
+        priceAfter: row.price,
+        manualRise: change.manual,
+        cost: change.cost,
+      });
+    }
+
+    previous = new Map(current.map((r) => [r.playerId, r]));
+  }
+
+  await inChunks(raises, (chunk) =>
+    db
+      .insert(fantasyClauseRaises)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [fantasyClauseRaises.date, fantasyClauseRaises.playerId],
+        set: {
+          clauseAfter: sql`excluded.clause_after`,
+          priceAfter: sql`excluded.price_after`,
+          manualRise: sql`excluded.manual_rise`,
+          cost: sql`excluded.cost`,
+        },
+      }),
+  );
+
+  return record({
+    kind: "clauses",
+    ok: true,
+    rows: raises.length,
+    detail: `${dates.length} fotos comparadas`,
+  });
+}
+
 /* ── Mercado ─────────────────────────────────────────────────────────────── */
 
 export async function syncMarket(leagueId: string): Promise<SyncOutcome> {
@@ -755,6 +864,8 @@ export async function syncFantasy(): Promise<SyncOutcome[]> {
     ["managers", () => syncManagers(leagueId)],
     ["activity", () => syncActivity(leagueId)],
     ["squads", () => syncSquads(leagueId)],
+    // Depende de las plantillas y de los precios del mismo día: va después.
+    ["clauses", () => syncClauseRaises()],
     ["market", () => syncMarket(leagueId)],
     ["standings", () => syncStandings(leagueId)],
   ];

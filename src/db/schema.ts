@@ -466,6 +466,41 @@ export const fantasyMarket = sqliteTable(
 );
 
 /**
+ * Refuerzos de cláusula pagados a mano.
+ *
+ * El juego **no publica** esto: no hay evento en el feed de actividad, así que
+ * la única forma de saberlo es comparar las fotos diarias de plantilla. Y hay
+ * que distinguirlo de la subida automática, porque esa no cuesta nada —
+ * confundirlas restaría a los rivales millones que nunca pagaron.
+ *
+ * La ley del juego, deducida de las capturas: la cláusula es
+ * `máx(precio del jugador, un suelo fijado al adquirirlo)`. Todo lo que exceda
+ * ese máximo lo ha pagado el dueño, a razón de un euro por cada dos de subida.
+ */
+export const fantasyClauseRaises = sqliteTable(
+  "fantasy_clause_raises",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Día de la foto en que se detectó. `YYYY-MM-DD`. */
+    date: text("date").notNull(),
+    playerId: text("player_id").notNull(),
+    teamId: text("team_id").notNull(),
+    clauseBefore: integer("clause_before").notNull(),
+    clauseAfter: integer("clause_after").notNull(),
+    /** Precio del jugador ese día: es la base que descarta la subida gratuita. */
+    priceAfter: integer("price_after").notNull(),
+    /** La parte de la subida que no se explica sola. */
+    manualRise: integer("manual_rise").notNull(),
+    /** Lo que le costó: la mitad de `manualRise`. */
+    cost: integer("cost").notNull(),
+  },
+  (t) => [
+    uniqueIndex("fantasy_clause_raises_date_player").on(t.date, t.playerId),
+    index("fantasy_clause_raises_team").on(t.teamId),
+  ],
+);
+
+/**
  * Puntos de cada jugador en cada jornada.
  *
  * El catálogo solo trae el acumulado y los puntos de la temporada pasada — que

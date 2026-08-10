@@ -36,12 +36,18 @@ const POSITIONS = [
 export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: number }) {
   const [sort, setSort] = useState<SortKey>("discount");
   const [positions, setPositions] = useState<number[]>([]);
-  const [onlyFree, setOnlyFree] = useState(false);
+  /**
+   * Arranca activado: el escaparate que importa a diario es el del propio
+   * juego —los que no tienen dueño— y lo que un rival ponga en venta es otra
+   * decisión, con su negociación detrás. Se desactiva con un toque.
+   */
+  const [onlyFromGame, setOnlyFromGame] = useState(true);
 
   const shown = useMemo(() => {
     let list = rows;
     if (positions.length) list = list.filter((r) => positions.includes(r.positionId));
-    if (onlyFree) list = list.filter((r) => r.sellerName == null);
+    // Sin vendedor = lo vende el juego, no un mánager.
+    if (onlyFromGame) list = list.filter((r) => r.sellerName == null);
 
     return [...list].sort((a, b) => {
       switch (sort) {
@@ -58,7 +64,7 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
           return (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity);
       }
     });
-  }, [rows, sort, positions, onlyFree]);
+  }, [rows, sort, positions, onlyFromGame]);
 
   const togglePosition = (id: number) =>
     setPositions((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -89,7 +95,7 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
               {p.label}
             </Chip>
           ))}
-          <Chip active={onlyFree} onClick={() => setOnlyFree((v) => !v)}>
+          <Chip active={onlyFromGame} onClick={() => setOnlyFromGame((v) => !v)}>
             Del juego
           </Chip>
         </div>

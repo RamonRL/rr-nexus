@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 export default async function FantasyLigaPage() {
   const [ledger, feed, week, changes] = await Promise.all([
     getFantasyLedger(),
-    getFantasyFeed(60),
+    getFantasyFeed(500),
     fetchCurrentWeek(),
     getFantasyChanges(),
   ]);
@@ -130,7 +130,12 @@ export default async function FantasyLigaPage() {
       ) : null}
 
       <section className="flex flex-col gap-4">
-        <Eyebrow>Movimientos · {feed.length}</Eyebrow>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <Eyebrow>Movimientos · {feed.length}</Eyebrow>
+          {feed.length > 25 ? (
+            <p className="font-editorial text-xs text-muted-foreground">25 por página</p>
+          ) : null}
+        </div>
         {feed.length === 0 ? (
           <FantasyEmpty title="Liga en calma">
             Todavía no se ha movido nada. Cuando empiece el mercado, aquí quedará

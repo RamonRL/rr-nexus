@@ -466,6 +466,43 @@ export const fantasyMarket = sqliteTable(
 );
 
 /**
+ * Foto diaria del saldo de cada participante.
+ *
+ * El saldo se reconstruye reproduciendo el libro mayor entero, y eso está bien
+ * mientras el libro mayor sea correcto. Si un día se descubre que un tipo de
+ * evento estaba mal interpretado, sin esta tabla habría que recalcular la
+ * temporada completa a ciegas y sin saber en qué momento se torció.
+ *
+ * Con ella se puede comparar el recálculo contra lo que se creía cada día,
+ * localizar el día exacto en que empezó a desviarse y reconstruir desde ahí.
+ * Es un cuaderno de bitácora, no una caché: nada la lee para pintar pantallas.
+ */
+export const fantasyBalances = sqliteTable(
+  "fantasy_balances",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** `YYYY-MM-DD`. */
+    date: text("date").notNull(),
+    teamId: text("team_id").notNull(),
+    /** Caja reconstruida ese día. */
+    cash: integer("cash").notNull(),
+    teamValue: integer("team_value").notNull(),
+    netWorth: integer("net_worth").notNull(),
+    spent: integer("spent").notNull(),
+    earned: integer("earned").notNull(),
+    operations: integer("operations").notNull(),
+    /**
+     * Saldo **real** leído de la API. Solo se conoce el del equipo propio: el
+     * de un rival responde 403. Es el único ancla contra el que verificar que
+     * la reconstrucción no se ha desviado.
+     */
+    realCash: integer("real_cash"),
+    createdAt: integer("created_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("fantasy_balances_date_team").on(t.date, t.teamId)],
+);
+
+/**
  * Refuerzos de cláusula pagados a mano.
  *
  * El juego **no publica** esto: no hay evento en el feed de actividad, así que

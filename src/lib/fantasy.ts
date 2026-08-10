@@ -293,7 +293,7 @@ export function totalEarned(m: ManagerLedger): number {
  * liquidar para financiar una operación. Es una orientación, no una regla del
  * juego — sirve para saber de un vistazo quién puede permitirse un clausulazo.
  */
-export function maxBid(m: ManagerLedger, liquidationRate = 0.25): number {
+export function maxBid(m: ManagerLedger, liquidationRate = 0.2): number {
   return Math.round(m.cash + liquidationRate * m.teamValue);
 }
 

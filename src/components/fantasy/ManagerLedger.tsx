@@ -3,13 +3,9 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { BalanceSparkline } from "@/components/fantasy/BalanceSparkline";
-import {
-  fantasyEuros,
-  type ManagerLedger as Ledger,
-  maxBid,
-  totalEarned,
-  totalSpent,
-} from "@/lib/fantasy";
+import { Delta } from "@/components/fantasy/bits";
+import type { LedgerRow } from "@/db/fantasy-queries";
+import { fantasyEuros, maxBid, totalEarned, totalSpent } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -25,6 +21,7 @@ import { cn } from "@/rr-design/components/cn";
  */
 
 type SortKey =
+  | "dailyRise"
   | "netWorth"
   | "cash"
   | "teamValue"
@@ -38,14 +35,15 @@ const COLUMNS: { key: SortKey; label: string; align: "left" | "right"; help: str
   { key: "name", label: "Mánager", align: "left", help: "Nombre del equipo" },
   { key: "cash", label: "Caja", align: "right", help: "Dinero disponible" },
   { key: "teamValue", label: "Plantilla", align: "right", help: "Valor de mercado de sus jugadores" },
+  { key: "dailyRise", label: "Subida", align: "right", help: "Lo que ha revalorizado su plantilla hoy" },
   { key: "netWorth", label: "Patrimonio", align: "right", help: "Caja más plantilla" },
-  { key: "maxBid", label: "Puja máx.", align: "right", help: "Caja más un cuarto de la plantilla" },
+  { key: "maxBid", label: "Puja máx.", align: "right", help: "Caja más un quinto del valor de la plantilla" },
   { key: "spent", label: "Gastado", align: "right", help: "Compras, fichajes y cláusulas" },
   { key: "earned", label: "Ingresado", align: "right", help: "Ventas y premios" },
   { key: "operations", label: "Ops", align: "right", help: "Operaciones de compraventa" },
 ];
 
-function valueOf(m: Ledger, key: SortKey): number | string {
+function valueOf(m: LedgerRow, key: SortKey): number | string {
   switch (key) {
     case "name":
       return m.managerName;
@@ -53,6 +51,8 @@ function valueOf(m: Ledger, key: SortKey): number | string {
       return m.cash;
     case "teamValue":
       return m.teamValue;
+    case "dailyRise":
+      return m.dailyRise;
     case "netWorth":
       return m.netWorth;
     case "maxBid":
@@ -70,7 +70,7 @@ export function ManagerLedger({
   managers,
   myTeamId,
 }: {
-  managers: Ledger[];
+  managers: LedgerRow[];
   myTeamId: string | null;
 }) {
   const [sort, setSort] = useState<SortKey>("netWorth");
@@ -104,7 +104,7 @@ export function ManagerLedger({
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[52rem] border-collapse">
+        <table className="w-full min-w-[58rem] border-collapse">
           <thead>
             <tr className="border-b border-border bg-surface-2">
               <th
@@ -198,6 +198,9 @@ export function ManagerLedger({
                   </td>
                   <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
                     {fantasyEuros(m.teamValue)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <Delta value={m.dailyRise} />
                   </td>
                   <td className="tabular px-3 py-2.5 text-right font-display text-base leading-none">
                     {fantasyEuros(m.netWorth)}

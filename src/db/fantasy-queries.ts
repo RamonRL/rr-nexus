@@ -14,6 +14,7 @@ import {
   fantasySync,
 } from "@/db/schema";
 import {
+  ACTIVITY,
   clauseTargets,
   type ClauseTarget,
   type LedgerEvent,
@@ -63,8 +64,17 @@ export async function getFantasySync(): Promise<SyncRow[]> {
 
 /* ── La contabilidad ─────────────────────────────────────────────────────── */
 
+/**
+ * Una fila de la tabla de contabilidad.
+ *
+ * `dailyRise` no sale del libro mayor —no es dinero movido, es revalorización—
+ * así que se añade aquí y no en la lógica pura del replay: se calcula sumando
+ * la variación de hoy de cada jugador de su plantilla.
+ */
+export type LedgerRow = ManagerLedger & { dailyRise: number };
+
 export type LedgerView = {
-  managers: ManagerLedger[];
+  managers: LedgerRow[];
   /** Tipos de actividad sin mapear. Si aparece alguno, hay dinero sin contar. */
   unknownTypes: number[];
   moneyMoved: number;
@@ -148,8 +158,27 @@ export async function getFantasyLedger(): Promise<LedgerView> {
         clauseCosts,
       );
 
+      // La subida de hoy de cada plantilla: se suma la variación diaria de sus
+      // jugadores sobre la foto más reciente.
+      const squadDate = await latestDate(fantasySquads);
+      const rises: Record<string, number> = {};
+      if (squadDate) {
+        const [squad, prices] = await Promise.all([
+          db.select().from(fantasySquads).where(eq(fantasySquads.date, squadDate)),
+          priceIndex(),
+        ]);
+        for (const s of squad) {
+          rises[s.teamId] = (rises[s.teamId] ?? 0) + (prices.get(s.playerId)?.deltaDay ?? 0);
+        }
+      }
+
+      const rows: LedgerRow[] = result.managers.map((m) => ({
+        ...m,
+        dailyRise: rises[m.teamId] ?? 0,
+      }));
+
       return {
-        managers: result.managers,
+        managers: rows,
         unknownTypes: result.unknownTypes,
         moneyMoved: moneyMoved(result.managers),
         totalOperations: result.managers.reduce((s, m) => s + m.operations, 0),
@@ -176,8 +205,13 @@ export type FeedRow = {
 /**
  * El registro de movimientos, del más reciente al más antiguo, ya resuelto con
  * los nombres de mánager y de jugador.
+ *
+ * **Un clausulazo se devuelve como una sola fila.** El juego puede emitirlo
+ * como dos eventos —uno por cada parte— y el dinero se contabiliza a partir de
+ * los dos, pero en el registro es *un* movimiento: alguien pagó la cláusula de
+ * un jugador de otro. Verlo dos veces daría a entender que pasó dos veces.
  */
-export async function getFantasyFeed(limit = 80): Promise<FeedRow[]> {
+export async function getFantasyFeed(limit = 500): Promise<FeedRow[]> {
   return safe(
     "feed",
     async () => {
@@ -200,19 +234,60 @@ export async function getFantasyFeed(limit = 80): Promise<FeedRow[]> {
         : [];
       const playerOf = new Map(players.map((p) => [p.playerId, p]));
 
-      return rows.map((r) => {
+      // Fusión de los clausulazos partidos en dos eventos. La clave es el
+      // jugador, el importe y el momento: dos apuntes que coinciden en las tres
+      // cosas son las dos caras de la misma operación, y entre los dos aportan
+      // el comprador y el vendedor.
+      const merged = new Map<string, (typeof rows)[number] & { pairedFrom?: string | null; pairedTo?: string | null }>();
+      const out: FeedRow[] = [];
+
+      for (const r of rows) {
+        if (r.activityTypeId !== ACTIVITY.CLAUSULA) {
+          out.push(toFeedRow(r, r.fromTeamId, r.toTeamId));
+          continue;
+        }
+
+        const key = `${r.playerId}:${r.amount}:${r.at}`;
+        const twin = merged.get(key);
+        if (!twin) {
+          merged.set(key, r);
+          continue;
+        }
+        // Cada evento sabe solo su lado; juntos completan la operación.
+        out.push(
+          toFeedRow(
+            twin,
+            twin.fromTeamId ?? r.fromTeamId,
+            twin.toTeamId ?? r.toTeamId,
+          ),
+        );
+        merged.delete(key);
+      }
+
+      // Los clausulazos que llegaron como un único evento (o cuyo gemelo cae
+      // fuera de la ventana consultada) se pintan igual, con lo que tengan.
+      for (const r of merged.values()) out.push(toFeedRow(r, r.fromTeamId, r.toTeamId));
+
+      out.sort((a, b) => b.at - a.at || a.eventKey.localeCompare(b.eventKey));
+      return out;
+
+      function toFeedRow(
+        r: (typeof rows)[number],
+        fromTeamId: string | null,
+        toTeamId: string | null,
+      ): FeedRow {
         const p = r.playerId ? playerOf.get(r.playerId) : undefined;
         return {
           eventKey: r.eventKey,
           at: r.at,
           activityTypeId: r.activityTypeId,
           amount: r.amount,
-          fromName: r.fromTeamId ? (nameOf.get(r.fromTeamId) ?? null) : null,
-          toName: r.toTeamId ? (nameOf.get(r.toTeamId) ?? null) : null,
+          fromName: fromTeamId ? (nameOf.get(fromTeamId) ?? null) : null,
+          toName: toTeamId ? (nameOf.get(toTeamId) ?? null) : null,
           playerName: p?.nickname ?? null,
           playerImage: p?.image ?? null,
         };
-      });
+      }
     },
     [],
   );
@@ -842,25 +917,40 @@ export async function getFantasyChanges(topN = 5): Promise<ChangesView> {
         }
       }
 
-      const marketDates = await db
-        .selectDistinct({ date: fantasyMarket.date })
-        .from(fantasyMarket)
-        .orderBy(desc(fantasyMarket.date))
-        .limit(2);
-
+      // Los cinco del escaparate del juego que más han subido hoy: son los que
+      // se fichan sin negociar con nadie, y la subida del día es la señal de
+      // que hay demanda. Se excluye lo que ponen en venta los mánagers, que es
+      // otra decisión con su negociación detrás.
       const newListings: ChangeRow[] = [];
-      if (marketDates.length === 2) {
-        const [mkTo, mkFrom] = [marketDates[0].date, marketDates[1].date];
-        const [now_, before] = await Promise.all([
-          db.select().from(fantasyMarket).where(eq(fantasyMarket.date, mkTo)),
-          db.select().from(fantasyMarket).where(eq(fantasyMarket.date, mkFrom)),
+      const marketDate = await latestDate(fantasyMarket);
+      if (marketDate) {
+        const [listed, owners] = await Promise.all([
+          db.select().from(fantasyMarket).where(eq(fantasyMarket.date, marketDate)),
+          squadDates.length
+            ? db.select().from(fantasySquads).where(eq(fantasySquads.date, squadDates[0].date))
+            : Promise.resolve([]),
         ]);
-        const seen = new Set(before.map((m) => m.playerId));
-        for (const m of now_) {
-          if (!seen.has(m.playerId)) {
-            newListings.push(...row(m.playerId, "sale al mercado", m.salePrice ?? 0));
-          }
-        }
+        // El listado de mercado no dice quién vende: si nadie lo tiene en su
+        // plantilla, lo vende el juego.
+        const owned = new Set(owners.map((s) => s.playerId));
+
+        const priceToday = new Map(todayPrices.map((p) => [p.playerId, p.marketValue]));
+
+        newListings.push(
+          ...listed
+            .filter((m) => !owned.has(m.playerId))
+            .map((m) => {
+              const before = prevPrice.get(m.playerId);
+              const now_ = priceToday.get(m.playerId);
+              return {
+                playerId: m.playerId,
+                rise: before != null && now_ != null ? now_ - before : 0,
+              };
+            })
+            .sort((a, b) => b.rise - a.rise)
+            .slice(0, topN)
+            .flatMap((m) => row(m.playerId, "sube hoy", m.rise)),
+        );
       }
 
       clauseRaises.sort((a, b) => b.amount - a.amount);

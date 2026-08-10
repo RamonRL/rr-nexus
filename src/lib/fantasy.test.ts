@@ -284,9 +284,11 @@ describe("agregados de la tabla", () => {
     expect(totalEarned(of(r, "1"))).toBe(20_500_000);
   });
 
-  it("la puja máxima añade una parte de la plantilla a la caja", () => {
+  it("la puja máxima añade un quinto de la plantilla a la caja", () => {
     const m = of(r, "1");
-    expect(maxBid(m)).toBe(m.cash + 10_000_000);
+    // La plantilla vale 40 M en este escenario: un 20% son 8 M.
+    expect(m.teamValue).toBe(40_000_000);
+    expect(maxBid(m)).toBe(m.cash + 8_000_000);
     expect(maxBid(m, 0)).toBe(m.cash);
   });
 

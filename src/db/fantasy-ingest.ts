@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   activityLog,
   fantasyActivity,
+  fantasyBalances,
   fantasyClauseRaises,
   fantasyManagers,
   fantasyMarket,
@@ -27,7 +28,8 @@ import {
   fetchWeekStats,
   fetchTeam,
 } from "@/lib/bridges/fantasy";
-import { ACTIVITY, classifyClauseChange } from "@/lib/fantasy";
+import { getFantasyLedger } from "@/db/fantasy-queries";
+import { ACTIVITY, classifyClauseChange, totalEarned, totalSpent } from "@/lib/fantasy";
 import { today } from "@/lib/today";
 
 /**
@@ -49,6 +51,7 @@ const DEFAULT_BUDGET = 100_000_000;
 const MAX_ACTIVITY_PAGES = 40;
 
 export type SyncKind =
+  | "balances"
   | "clauses"
   | "points"
   | "managers"
@@ -193,6 +196,12 @@ export async function syncManagers(leagueId: string): Promise<SyncOutcome> {
 function normalizeActivity(
   item: ActivityItem,
   managersByUserId: Map<string, string>,
+  /**
+   * Quién tenía a cada jugador **antes** de estos movimientos, de la última
+   * foto de plantilla. Es lo que permite saber, en una operación entre dos
+   * mánagers, cuál de los dos suelta al jugador — sin adivinarlo.
+   */
+  previousOwnerOf: Map<string, string>,
 ): {
   at: number;
   fromTeamId: string | null;
@@ -238,11 +247,28 @@ function normalizeActivity(
   switch (item.activityTypeId) {
     case ACTIVITY.COMPRA:
     case ACTIVITY.FICHAJE:
-    case ACTIVITY.CLAUSULA:
-      // El protagonista se lleva al jugador: paga.
-      toTeamId = user1;
-      fromTeamId = user2;
+    case ACTIVITY.CLAUSULA: {
+      // Normalmente el protagonista se lleva al jugador y paga. Pero una
+      // operación entre dos mánagers puede llegar **como dos eventos**, cada
+      // uno con solo su protagonista: si en los dos se diera por comprador a
+      // `user1`, se cobraría dos veces y nadie cobraría.
+      //
+      // Quien tenía al jugador es quien lo suelta, y eso lo sabe la foto de
+      // plantilla del día anterior. La contraparte solo se rellena si el propio
+      // evento la trae: inventarla duplicaría el apunte cuando llegue el
+      // segundo evento.
+      const previousOwner = playerId ? (previousOwnerOf.get(playerId) ?? null) : null;
+      const user1Sells = previousOwner != null && user1 != null && previousOwner === user1;
+
+      if (user1Sells) {
+        fromTeamId = user1;
+        toTeamId = user2;
+      } else {
+        toTeamId = user1;
+        fromTeamId = user2;
+      }
       break;
+    }
     case ACTIVITY.VENTA:
       // El protagonista suelta al jugador: cobra.
       fromTeamId = user1;
@@ -281,6 +307,22 @@ export async function syncActivity(leagueId: string): Promise<SyncOutcome> {
     if (m.managerId) byUserId.set(m.managerId, m.teamId);
   }
 
+  // Los dueños de la foto más reciente. Esta función corre **antes** de
+  // capturar las plantillas de hoy a propósito: así lo que hay en la base es
+  // el reparto previo a los movimientos que se están archivando.
+  const lastSquadDate = (
+    await db.select({ date: sql<string>`max(${fantasySquads.date})` }).from(fantasySquads)
+  )[0]?.date;
+
+  const previousOwnerOf = new Map<string, string>();
+  if (lastSquadDate) {
+    const owners = await db
+      .select({ playerId: fantasySquads.playerId, teamId: fantasySquads.teamId })
+      .from(fantasySquads)
+      .where(eq(fantasySquads.date, lastSquadDate));
+    for (const o of owners) previousOwnerOf.set(o.playerId, o.teamId);
+  }
+
   let inserted = 0;
   let pages = 0;
 
@@ -316,7 +358,7 @@ export async function syncActivity(leagueId: string): Promise<SyncOutcome> {
       // El sufijo deja sitio a items con varias operaciones, que es como los
       // sirve el feed de otras plataformas y podría estrenar esta.
       const eventKey = `${item.id}:0`;
-      const norm = normalizeActivity(item, byUserId);
+      const norm = normalizeActivity(item, byUserId, previousOwnerOf);
 
       await db
         .insert(fantasyActivity)
@@ -821,6 +863,78 @@ export async function syncWeekPoints(week: number): Promise<SyncOutcome> {
   });
 }
 
+/* ── Cuaderno de bitácora de saldos ─────────────────────────────────────── */
+
+/**
+ * Archiva el saldo reconstruido de cada participante, día a día.
+ *
+ * Nada de la app lee esta tabla para pintar: existe para poder auditar. El
+ * saldo sale de reproducir el libro mayor completo, y si algún día se descubre
+ * que un tipo de evento estaba mal interpretado, sin este cuaderno habría que
+ * recalcular la temporada entera sin saber en qué punto se torció. Con él se
+ * compara el recálculo contra lo que se creía cada día y se localiza el día
+ * exacto.
+ *
+ * Guarda además el saldo **real** del equipo propio, que es el único que la API
+ * deja leer y por tanto el único ancla contra el que verificar la desviación.
+ */
+export async function snapshotBalances(leagueId: string): Promise<SyncOutcome> {
+  const ledger = await getFantasyLedger();
+  if (ledger.managers.length === 0) {
+    return record({ kind: "balances", ok: true, rows: 0, detail: "sin mánagers" });
+  }
+
+  // El saldo real solo llega por el listado de ligas, y solo el propio.
+  const leagues = await fetchLeagues();
+  const realCash =
+    leagues.ok
+      ? (leagues.leagues.find((l) => String(l.id) === String(leagueId))?.team?.money ?? null)
+      : null;
+
+  const date = today();
+  const rows = ledger.managers.map((m) => ({
+    date,
+    teamId: m.teamId,
+    cash: m.cash,
+    teamValue: m.teamValue,
+    netWorth: m.netWorth,
+    spent: totalSpent(m),
+    earned: totalEarned(m),
+    operations: m.operations,
+    realCash: m.teamId === ledger.myTeamId ? realCash : null,
+  }));
+
+  await inChunks(rows, (chunk) =>
+    db
+      .insert(fantasyBalances)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [fantasyBalances.date, fantasyBalances.teamId],
+        set: {
+          cash: sql`excluded.cash`,
+          teamValue: sql`excluded.team_value`,
+          netWorth: sql`excluded.net_worth`,
+          spent: sql`excluded.spent`,
+          earned: sql`excluded.earned`,
+          operations: sql`excluded.operations`,
+          realCash: sql`excluded.real_cash`,
+        },
+      }),
+  );
+
+  // La desviación contra el saldo real es la métrica de salud del módulo: si
+  // crece, el libro mayor se está dejando algo por el camino.
+  const mine = ledger.managers.find((m) => m.teamId === ledger.myTeamId);
+  const drift = mine && realCash != null ? mine.cash - realCash : null;
+
+  return record({
+    kind: "balances",
+    ok: true,
+    rows: rows.length,
+    detail: drift == null ? undefined : `desviación propia ${drift}`,
+  });
+}
+
 /* ── La captura completa ─────────────────────────────────────────────────── */
 
 /**
@@ -868,6 +982,8 @@ export async function syncFantasy(): Promise<SyncOutcome[]> {
     ["clauses", () => syncClauseRaises()],
     ["market", () => syncMarket(leagueId)],
     ["standings", () => syncStandings(leagueId)],
+    // El último: reconstruye el libro mayor ya completo de hoy y lo archiva.
+    ["balances", () => snapshotBalances(leagueId)],
   ];
 
   for (const [kind, run] of steps) {

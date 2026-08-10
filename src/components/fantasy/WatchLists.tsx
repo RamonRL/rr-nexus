@@ -57,7 +57,7 @@ export function WatchLists({
         empty="El escaparate del juego está vacío hoy."
         items={market}
         tone="success"
-        priceLabel="Piden"
+        priceLabel="Puja mín."
       />
       <Card
         icon={LockOpen}
@@ -144,8 +144,13 @@ function Card({
                 <span className="tabular font-display text-base leading-none">
                   {item.price != null ? fantasyEuros(item.price) : "—"}
                 </span>
+                {/* El "vale X" solo cuando aporta: en la lista de mercado el
+                    precio ya *es* el valor, y repetirlo sería ruido. */}
                 <span className="tabular font-mono text-[0.5rem] uppercase tracking-[0.14em] text-muted-foreground">
-                  {priceLabel} · vale {fantasyEuros(item.marketValue)}
+                  {priceLabel}
+                  {item.price != null && item.price !== item.marketValue
+                    ? ` · vale ${fantasyEuros(item.marketValue)}`
+                    : null}
                 </span>
               </span>
             </li>

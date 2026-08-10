@@ -53,7 +53,10 @@ export default async function FantasyLigaPage() {
       secondsToUnlock: Math.max(0, (p.lockedUntil ?? 0) - now),
     }));
 
-  /** Lo que más sube del escaparate del juego. Sin dueño = lo vende el juego. */
+  /**
+   * Lo que más sube del escaparate del juego. Sin dueño = lo vende el juego.
+   * El precio que se muestra es el valor de mercado, que es la puja mínima.
+   */
   const marketRisers: WatchItem[] = market.rows
     .filter((r) => r.sellerName == null)
     .sort((a, b) => b.deltaDay - a.deltaDay)
@@ -63,7 +66,7 @@ export default async function FantasyLigaPage() {
       nickname: r.nickname,
       positionId: r.positionId,
       marketValue: r.marketValue,
-      price: r.salePrice,
+      price: r.marketValue,
       delta: r.deltaDay,
     }));
 

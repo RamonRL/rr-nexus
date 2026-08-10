@@ -4,22 +4,26 @@ import { useMemo, useState } from "react";
 import { Clock } from "lucide-react";
 import { Biddable, Delta, Money, PlayerCell, TrendArrow } from "@/components/fantasy/bits";
 import type { MarketRow } from "@/db/fantasy-queries";
-import { fantasyEuros, formatCountdown, priceTrend } from "@/lib/fantasy";
+import { formatCountdown, priceTrend } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
 
 /**
  * El mercado del día.
  *
- * La columna que decide es **Prima**: la diferencia entre lo que piden y lo que
- * el jugador vale de verdad. Es lo que convierte una lista de nombres en una
- * lista de decisiones — en negativo es un jugador por debajo de su precio.
+ * La cifra que manda es **la puja mínima**, que es el valor de mercado de hoy:
+ * el juego no acepta ofertas por debajo. Por eso no se pinta lo que se pidió al
+ * publicar al jugador — si ha subido desde entonces, esa cifra ya no sirve para
+ * decidir y solo induce a error.
+ *
+ * De ahí que no haya columna de prima ni de chollos: con la puja anclada al
+ * valor, nadie compra por debajo de lo que algo vale.
  */
 
-type SortKey = "salePrice" | "discount" | "ppm" | "deltaWeek" | "expiresAt" | "biddable" | "trend";
+type SortKey = "value" | "deltaDay" | "ppm" | "deltaWeek" | "expiresAt" | "biddable" | "trend";
 
 const SORTS: { key: SortKey; label: string }[] = [
-  { key: "discount", label: "Chollos" },
-  { key: "salePrice", label: "Precio" },
+  { key: "deltaDay", label: "Sube hoy" },
+  { key: "value", label: "Puja mínima" },
   { key: "ppm", label: "Puntos por millón" },
   { key: "deltaWeek", label: "Subida semanal" },
   { key: "expiresAt", label: "Cierra antes" },
@@ -36,7 +40,7 @@ const POSITIONS = [
 ];
 
 export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: number }) {
-  const [sort, setSort] = useState<SortKey>("discount");
+  const [sort, setSort] = useState<SortKey>("deltaDay");
   const [positions, setPositions] = useState<number[]>([]);
   /**
    * Arranca activado: el escaparate que importa a diario es el del propio
@@ -53,11 +57,10 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
 
     return [...list].sort((a, b) => {
       switch (sort) {
-        case "discount":
-          // Lo más barato respecto a su valor primero: prima más negativa.
-          return a.discount - b.discount;
-        case "salePrice":
-          return b.salePrice - a.salePrice;
+        case "deltaDay":
+          return b.deltaDay - a.deltaDay;
+        case "value":
+          return b.marketValue - a.marketValue;
         case "ppm":
           return b.ppm - a.ppm;
         case "deltaWeek":
@@ -115,13 +118,13 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
                 <th scope="col" className="px-4 py-2 text-left">Jugador</th>
-                <th scope="col" className="px-3 py-2 text-right">Piden</th>
+                <th scope="col" className="px-3 py-2 text-right" title="Valor de mercado de hoy: el juego no acepta pujas por debajo">
+                  Puja mín.
+                </th>
                 <th scope="col" className="px-3 py-2 text-center" title="Si tu puja máxima llega, o lo que tendrías que vender antes">
                   Pujable
                 </th>
-                <th scope="col" className="px-3 py-2 text-right" title="Lo que piden menos lo que vale">
-                  Prima
-                </th>
+                <th scope="col" className="px-3 py-2 text-right">Subida</th>
                 <th scope="col" className="px-3 py-2 text-center" title="Si hoy se mueve mejor o peor que ayer">
                   Tendencia
                 </th>
@@ -134,9 +137,7 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {shown.map((r) => {
-                const bargain = r.discount < 0;
-                return (
+              {shown.map((r) => (
                   <tr
                     key={r.playerId}
                     className="transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)] hover:bg-surface-2/60"
@@ -150,16 +151,13 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
                       />
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <Money value={r.salePrice} size="md" />
+                      <Money value={r.marketValue} size="md" />
                     </td>
                     <td className="px-3 py-2.5 text-center">
                       <Biddable mustSell={r.mustSell} />
                     </td>
-                    <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
-                      <span className={cn(bargain ? "text-success" : "text-muted-foreground")}>
-                        {bargain ? "−" : "+"}
-                        {fantasyEuros(Math.abs(r.discount))}
-                      </span>
+                    <td className="px-3 py-2.5 text-right">
+                      <Delta value={r.deltaDay} />
                     </td>
                     <td className="px-3 py-2.5 text-center">
                       <TrendArrow trend={priceTrend(r.deltaDay, r.deltaPrevDay)} />
@@ -180,8 +178,7 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
                       </span>
                     </td>
                   </tr>
-                );
-              })}
+              ))}
             </tbody>
           </table>
         </div>

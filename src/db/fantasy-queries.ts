@@ -380,10 +380,13 @@ export type MarketRow = {
   image: string | null;
   positionId: number;
   playerStatus: string | null;
+  /** Lo que se pidio al publicarlo. Ya no se pinta: la puja no lo respeta. */
   salePrice: number;
+  /**
+   * Valor de mercado de hoy, que es **la puja minima**: el juego no acepta
+   * ofertas por debajo, asi que es la unica cifra que importa para decidir.
+   */
   marketValue: number;
-  /** Diferencia entre lo que piden y lo que vale. Negativo es chollo. */
-  discount: number;
   deltaDay: number;
   deltaPrevDay: number;
   deltaWeek: number;
@@ -457,7 +460,6 @@ export async function getFantasyMarket(): Promise<MarketView> {
             playerStatus: p.playerStatus,
             salePrice,
             marketValue,
-            discount: marketValue ? salePrice - marketValue : 0,
             deltaDay: price?.deltaDay ?? 0,
             deltaPrevDay: price?.deltaPrevDay ?? 0,
             deltaWeek: price?.deltaWeek ?? 0,
@@ -465,14 +467,16 @@ export async function getFantasyMarket(): Promise<MarketView> {
             ppm: pointsPerMillion(p.lastSeasonPoints ?? 0, marketValue),
             expiresAt: e.expiresAt,
             sellerName: ownerTeam ? (nameOf.get(ownerTeam) ?? null) : null,
-            // Sin saber mi puja máxima no se puede afirmar que algo no alcanza:
-            // se deja en cero, que la UI lee como "sin dato".
-            mustSell: myMaxBid == null ? 0 : sellToBid(salePrice, myMaxBid),
+            // Se mide contra el valor de mercado y no contra lo que pidieron al
+            // publicarlo: la puja minima es el valor de hoy, y con un jugador
+            // que ha subido desde que salio, lo segundo se quedaria corto.
+            mustSell:
+              myMaxBid == null ? 0 : sellToBid(marketValue || salePrice, myMaxBid),
           },
         ];
       });
 
-      rows.sort((a, b) => b.salePrice - a.salePrice);
+      rows.sort((a, b) => b.marketValue - a.marketValue);
       return { date, rows, myMaxBid };
     },
     { date: null, rows: [], myMaxBid: null },

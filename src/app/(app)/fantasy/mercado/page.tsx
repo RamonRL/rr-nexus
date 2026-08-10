@@ -25,9 +25,12 @@ export default async function FantasyMercadoPage() {
     );
   }
 
-  const bargains = rows.filter((r) => r.discount < 0);
-  const cheapest = [...rows].sort((a, b) => a.discount - b.discount)[0];
-  const total = rows.reduce((s, r) => s + r.salePrice, 0);
+  // La puja mínima es el valor de mercado, así que ya no hay chollos que
+  // contar: nadie compra por debajo de lo que vale. Lo que sí decide es qué
+  // sube, y a qué puedo llegar.
+  const affordable = rows.filter((r) => r.mustSell <= 0);
+  const hottest = [...rows].sort((a, b) => b.deltaDay - a.deltaDay)[0];
+  const total = rows.reduce((s, r) => s + r.marketValue, 0);
 
   return (
     <div className="flex flex-col gap-10">
@@ -42,14 +45,19 @@ export default async function FantasyMercadoPage() {
             glow
           />
           <StatNumber
-            value={bargains.length}
-            label="Por debajo de su valor"
-            sub={bargains.length ? "La columna Prima en negativo" : "Ninguno hoy"}
+            value={affordable.length}
+            label="A tu alcance"
+            sub={
+              affordable.length
+                ? "Tu puja máxima les llega"
+                : "Ninguno sin vender antes"
+            }
           />
           <StatNumber
-            value={cheapest ? fantasyEuros(Math.abs(cheapest.discount)) : "—"}
-            label="Mayor descuento"
-            sub={cheapest?.nickname}
+            value={hottest ? fantasyEuros(hottest.deltaDay) : "—"}
+            label="Más sube hoy"
+            sub={hottest?.nickname}
+            tone={hottest && hottest.deltaDay >= 0 ? "success" : "danger"}
           />
           <StatNumber value={fantasyEuros(total)} label="Valor del escaparate" />
         </div>

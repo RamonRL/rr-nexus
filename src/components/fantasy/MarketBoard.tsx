@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { Clock } from "lucide-react";
-import { Delta, Money, PlayerCell } from "@/components/fantasy/bits";
+import { Biddable, Delta, Money, PlayerCell, TrendArrow } from "@/components/fantasy/bits";
 import type { MarketRow } from "@/db/fantasy-queries";
-import { fantasyEuros, formatCountdown } from "@/lib/fantasy";
+import { fantasyEuros, formatCountdown, priceTrend } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -15,7 +15,7 @@ import { cn } from "@/rr-design/components/cn";
  * lista de decisiones — en negativo es un jugador por debajo de su precio.
  */
 
-type SortKey = "salePrice" | "discount" | "ppm" | "deltaWeek" | "expiresAt";
+type SortKey = "salePrice" | "discount" | "ppm" | "deltaWeek" | "expiresAt" | "biddable" | "trend";
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: "discount", label: "Chollos" },
@@ -23,6 +23,8 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "ppm", label: "Puntos por millón" },
   { key: "deltaWeek", label: "Subida semanal" },
   { key: "expiresAt", label: "Cierra antes" },
+  { key: "biddable", label: "A mi alcance" },
+  { key: "trend", label: "Al alza" },
 ];
 
 const POSITIONS = [
@@ -62,6 +64,12 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
           return b.deltaWeek - a.deltaWeek;
         case "expiresAt":
           return (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity);
+        case "biddable":
+          // Lo que ya alcanzas primero, y entre lo que no, lo más cerca.
+          return a.mustSell - b.mustSell;
+        case "trend":
+          // Cuánto ha mejorado respecto a ayer: la aceleración del precio.
+          return b.deltaDay - b.deltaPrevDay - (a.deltaDay - a.deltaPrevDay);
       }
     });
   }, [rows, sort, positions, onlyFromGame]);
@@ -103,13 +111,19 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[46rem] border-collapse">
+          <table className="w-full min-w-[56rem] border-collapse">
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
                 <th scope="col" className="px-4 py-2 text-left">Jugador</th>
                 <th scope="col" className="px-3 py-2 text-right">Piden</th>
+                <th scope="col" className="px-3 py-2 text-center" title="Si tu puja máxima llega, o lo que tendrías que vender antes">
+                  Pujable
+                </th>
                 <th scope="col" className="px-3 py-2 text-right" title="Lo que piden menos lo que vale">
                   Prima
+                </th>
+                <th scope="col" className="px-3 py-2 text-center" title="Si hoy se mueve mejor o peor que ayer">
+                  Tendencia
                 </th>
                 <th scope="col" className="px-3 py-2 text-right">7 días</th>
                 <th scope="col" className="px-3 py-2 text-right" title="Puntos de la temporada pasada por millón">
@@ -138,11 +152,17 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
                     <td className="px-3 py-2.5 text-right">
                       <Money value={r.salePrice} size="md" />
                     </td>
+                    <td className="px-3 py-2.5 text-center">
+                      <Biddable mustSell={r.mustSell} />
+                    </td>
                     <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
                       <span className={cn(bargain ? "text-success" : "text-muted-foreground")}>
                         {bargain ? "−" : "+"}
                         {fantasyEuros(Math.abs(r.discount))}
                       </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-center">
+                      <TrendArrow trend={priceTrend(r.deltaDay, r.deltaPrevDay)} />
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <Delta value={r.deltaWeek} />

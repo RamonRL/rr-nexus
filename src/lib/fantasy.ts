@@ -297,6 +297,48 @@ export function maxBid(m: ManagerLedger, liquidationRate = 0.2): number {
   return Math.round(m.cash + liquidationRate * m.teamValue);
 }
 
+/**
+ * Cuánto hay que vender para poder pujar por algo que hoy no alcanzas.
+ *
+ * No basta con vender lo que falta. Al vender un jugador entra su valor en
+ * caja **pero sale de la plantilla**, y la puja máxima cuenta un quinto de la
+ * plantilla: cada euro vendido solo aporta ochenta céntimos de poder de puja.
+ *
+ * De ahí que faltar ocho millones obligue a vender diez.
+ */
+export function sellToBid(
+  target: number,
+  currentMaxBid: number,
+  liquidationRate = 0.2,
+): number {
+  const shortfall = target - currentMaxBid;
+  if (shortfall <= 0) return 0;
+
+  // Con una tasa del 100% vender no aportaría nada y no habría cifra posible.
+  const gainPerEuro = 1 - liquidationRate;
+  if (gainPerEuro <= 0) return Number.POSITIVE_INFINITY;
+
+  // Se redondea al alza: quedarse un euro corto es quedarse corto.
+  return Math.ceil(shortfall / gainPerEuro);
+}
+
+export type PriceTrend = "alcista" | "bajista" | "plana";
+
+/**
+ * Si el precio de un jugador está acelerando o frenando.
+ *
+ * Es la segunda derivada, y una sola comparación cubre los dos casos que
+ * importan: un jugador que sube **más** que ayer es alcista, y uno que baja
+ * **menos** que ayer también — porque −1 es mayor que −3. Sin esto, la columna
+ * de variación diaria dice cuánto se movió pero no si el movimiento está
+ * ganando o perdiendo fuerza, que es lo que decide si conviene esperar.
+ */
+export function priceTrend(deltaToday: number, deltaYesterday: number): PriceTrend {
+  if (deltaToday > deltaYesterday) return "alcista";
+  if (deltaToday < deltaYesterday) return "bajista";
+  return "plana";
+}
+
 /** Dinero total movido en la liga. No cuenta los premios: no salen de nadie. */
 export function moneyMoved(managers: ManagerLedger[]): number {
   return managers.reduce((sum, m) => sum + totalSpent(m), 0);

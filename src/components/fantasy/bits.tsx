@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
-import { fantasyEuros, formatCountdown } from "@/lib/fantasy";
+import { ArrowDownRight, ArrowUpRight, Check, Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { fantasyEuros, formatCountdown, type PriceTrend } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -135,6 +135,69 @@ export function PlayerCell({
           tocado
         </span>
       ) : null}
+    </span>
+  );
+}
+
+/**
+ * Si el precio está acelerando o frenando.
+ *
+ * Compara la variación de hoy con la de ayer, así que una flecha arriba no
+ * significa "sube" sino "sube más que ayer" — o "baja menos que ayer", que para
+ * decidir si conviene esperar es la misma buena noticia.
+ */
+export function TrendArrow({ trend }: { trend: PriceTrend }) {
+  if (trend === "plana") {
+    return (
+      <span
+        title="Se mueve igual que ayer"
+        className="font-mono text-[0.62rem] text-muted-foreground/50"
+      >
+        —
+      </span>
+    );
+  }
+
+  const up = trend === "alcista";
+  const Icon = up ? TrendingUp : TrendingDown;
+  return (
+    <span
+      title={up ? "Al alza: mejor que ayer" : "A la baja: peor que ayer"}
+      className={cn("inline-flex", up ? "text-success" : "text-danger")}
+    >
+      <Icon className="size-3.5" strokeWidth={2.5} />
+      <span className="sr-only">{up ? "al alza" : "a la baja"}</span>
+    </span>
+  );
+}
+
+/**
+ * Si puedo pujar por un jugador y, si no, cuánto tengo que vender antes.
+ *
+ * La cifra no es lo que falta: vender resta de la plantilla lo que suma a la
+ * caja, y la puja máxima cuenta un quinto de la plantilla, así que hay que
+ * vender más de lo que falta. La cuenta está en `sellToBid`.
+ */
+export function Biddable({ mustSell }: { mustSell: number }) {
+  if (mustSell <= 0) {
+    return (
+      <span title="Tu puja máxima llega" className="inline-flex text-success">
+        <Check className="size-4" strokeWidth={3} />
+        <span className="sr-only">Puedes pujar</span>
+      </span>
+    );
+  }
+
+  if (!Number.isFinite(mustSell)) {
+    return <span className="font-mono text-[0.62rem] text-muted-foreground/50">—</span>;
+  }
+
+  return (
+    <span
+      title="Lo que tendrías que vender para poder pujar"
+      className="tabular font-mono text-[0.62rem] text-warning"
+    >
+      vende {fantasyEuros(mustSell)}
     </span>
   );
 }

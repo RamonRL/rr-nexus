@@ -12,8 +12,10 @@ import {
   moneyMoved,
   pointsPerMillion,
   priceDelta,
+  priceTrend,
   relativeDayLabel,
   replayLedger,
+  sellToBid,
   totalEarned,
   totalSpent,
 } from "./fantasy";
@@ -408,6 +410,61 @@ describe("refuerzos en el libro mayor", () => {
     );
     expect(totalSpent(of(r, "1"))).toBe(1_500_000);
     expect(of(r, "1").cash).toBe(98_500_000);
+  });
+});
+
+describe("sellToBid", () => {
+  it("no hay que vender nada si ya alcanza", () => {
+    expect(sellToBid(10_000_000, 10_000_000)).toBe(0);
+    expect(sellToBid(9_000_000, 10_000_000)).toBe(0);
+  });
+
+  it("faltar ocho millones obliga a vender diez", () => {
+    // Vender resta de la plantilla lo que suma a la caja, y la puja cuenta un
+    // quinto de la plantilla: cada euro vendido aporta 0,80 de poder de puja.
+    expect(sellToBid(28_000_000, 20_000_000)).toBe(10_000_000);
+  });
+
+  it("redondea al alza: quedarse un euro corto es quedarse corto", () => {
+    expect(sellToBid(10_000_001, 10_000_000)).toBe(2);
+  });
+
+  it("con otra tasa de liquidación cambia la cuenta", () => {
+    // Al 25%, cada euro vendido aporta 0,75.
+    expect(sellToBid(28_000_000, 20_000_000, 0.25)).toBe(10_666_667);
+    // Sin penalización, vender lo que falta basta.
+    expect(sellToBid(28_000_000, 20_000_000, 0)).toBe(8_000_000);
+  });
+
+  it("una tasa del cien por cien no tiene solución", () => {
+    expect(sellToBid(28_000_000, 20_000_000, 1)).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("priceTrend", () => {
+  it("subir más que ayer es alcista", () => {
+    expect(priceTrend(3_000_000, 2_000_000)).toBe("alcista");
+  });
+
+  it("subir menos que ayer es bajista aunque siga subiendo", () => {
+    expect(priceTrend(1_000_000, 2_000_000)).toBe("bajista");
+  });
+
+  it("bajar menos que ayer es alcista aunque siga bajando", () => {
+    expect(priceTrend(-1_000_000, -3_000_000)).toBe("alcista");
+  });
+
+  it("bajar más que ayer es bajista", () => {
+    expect(priceTrend(-3_000_000, -1_000_000)).toBe("bajista");
+  });
+
+  it("moverse igual que ayer no marca dirección", () => {
+    expect(priceTrend(0, 0)).toBe("plana");
+    expect(priceTrend(500_000, 500_000)).toBe("plana");
+  });
+
+  it("pasar de bajar a subir es alcista", () => {
+    expect(priceTrend(200_000, -400_000)).toBe("alcista");
   });
 });
 

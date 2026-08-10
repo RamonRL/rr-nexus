@@ -19,9 +19,11 @@ import {
   type ClauseTarget,
   type LedgerEvent,
   type ManagerLedger,
+  maxBid,
   moneyMoved,
   pointsPerMillion,
   replayLedger,
+  sellToBid,
 } from "@/lib/fantasy";
 
 /**
@@ -299,6 +301,8 @@ export async function getFantasyFeed(limit = 500): Promise<FeedRow[]> {
 export type PriceInfo = {
   marketValue: number;
   deltaDay: number;
+  /** La variación del día anterior. Comparada con la de hoy da la tendencia. */
+  deltaPrevDay: number;
   deltaWeek: number;
 };
 
@@ -333,10 +337,12 @@ async function priceIndex(): Promise<Map<string, PriceInfo>> {
     list.sort((a, b) => a.date.localeCompare(b.date));
     const current = list[list.length - 1];
     const yesterday = list[list.length - 2] ?? current;
+    const twoDaysAgo = list[list.length - 3] ?? yesterday;
     const weekAgo = list[0] ?? current;
     out.set(playerId, {
       marketValue: current.value,
       deltaDay: current.value - yesterday.value,
+      deltaPrevDay: yesterday.value - twoDaysAgo.value,
       deltaWeek: current.value - weekAgo.value,
     });
   }
@@ -356,14 +362,22 @@ export type MarketRow = {
   /** Diferencia entre lo que piden y lo que vale. Negativo es chollo. */
   discount: number;
   deltaDay: number;
+  deltaPrevDay: number;
   deltaWeek: number;
   lastSeasonPoints: number | null;
   ppm: number;
   expiresAt: number | null;
   sellerName: string | null;
+  /** 0 si ya alcanza; si no, lo que hay que vender para poder pujar. */
+  mustSell: number;
 };
 
-export type MarketView = { date: string | null; rows: MarketRow[] };
+export type MarketView = {
+  date: string | null;
+  rows: MarketRow[];
+  /** Mi puja máxima de hoy. Null si aún no se conoce mi equipo. */
+  myMaxBid: number | null;
+};
 
 /**
  * El mercado del día, cruzado con el precio real de cada jugador.
@@ -376,21 +390,29 @@ export async function getFantasyMarket(): Promise<MarketView> {
     "market",
     async () => {
       const date = await latestDate(fantasyMarket);
-      if (!date) return { date: null, rows: [] };
+      if (!date) return { date: null, rows: [], myMaxBid: null };
 
       const entries = await db
         .select()
         .from(fantasyMarket)
         .where(eq(fantasyMarket.date, date));
-      if (entries.length === 0) return { date, rows: [] };
+      if (entries.length === 0) return { date, rows: [], myMaxBid: null };
 
       const ids = entries.map((e) => e.playerId);
-      const [players, prices, owners, managers] = await Promise.all([
+      const [players, prices, owners, managers, ledger] = await Promise.all([
         db.select().from(fantasyPlayers).where(inArray(fantasyPlayers.playerId, ids)),
         priceIndex(),
         db.select().from(fantasySquads).where(eq(fantasySquads.date, date)),
         db.select().from(fantasyManagers),
+        getFantasyLedger(),
       ]);
+
+      // Mi puja máxima decide la columna 'Pujable'. Sale del libro mayor, no de
+      // la API: el saldo se reconstruye y la plantilla viene de la clasificación.
+      const me = ledger.myTeamId
+        ? ledger.managers.find((m) => m.teamId === ledger.myTeamId)
+        : undefined;
+      const myMaxBid = me ? maxBid(me) : null;
 
       const playerOf = new Map(players.map((p) => [p.playerId, p]));
       const ownerOf = new Map(owners.map((s) => [s.playerId, s.teamId]));
@@ -414,19 +436,23 @@ export async function getFantasyMarket(): Promise<MarketView> {
             marketValue,
             discount: marketValue ? salePrice - marketValue : 0,
             deltaDay: price?.deltaDay ?? 0,
+            deltaPrevDay: price?.deltaPrevDay ?? 0,
             deltaWeek: price?.deltaWeek ?? 0,
             lastSeasonPoints: p.lastSeasonPoints,
             ppm: pointsPerMillion(p.lastSeasonPoints ?? 0, marketValue),
             expiresAt: e.expiresAt,
             sellerName: ownerTeam ? (nameOf.get(ownerTeam) ?? null) : null,
+            // Sin saber mi puja máxima no se puede afirmar que algo no alcanza:
+            // se deja en cero, que la UI lee como "sin dato".
+            mustSell: myMaxBid == null ? 0 : sellToBid(salePrice, myMaxBid),
           },
         ];
       });
 
       rows.sort((a, b) => b.salePrice - a.salePrice);
-      return { date, rows };
+      return { date, rows, myMaxBid };
     },
-    { date: null, rows: [] },
+    { date: null, rows: [], myMaxBid: null },
   );
 }
 

@@ -1,8 +1,10 @@
 import { moduleByHref } from "@/components/nav-config";
 import { ModuleHeader } from "@/components/patterns/ModuleHeader";
+import { RefreshControl } from "@/components/fantasy/RefreshControl";
 import { SubTabs } from "@/components/fantasy/SubTabs";
 import { getFantasySync } from "@/db/fantasy-queries";
 import { isFantasyConfigured } from "@/lib/bridges/fantasy";
+import { nowSeconds } from "@/lib/today";
 
 const MODULE = moduleByHref("/fantasy");
 
@@ -28,10 +30,10 @@ export default async function FantasyLayout({
       <ModuleHeader
         item={MODULE}
         actions={
-          last > 0 ? (
-            <span className="hidden font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground sm:inline">
-              Capturado {relative(last)}
-            </span>
+          configured ? (
+            <RefreshControl
+              ageSeconds={last > 0 ? nowSeconds() - last : null}
+            />
           ) : null
         }
       />
@@ -58,13 +60,3 @@ export default async function FantasyLayout({
   );
 }
 
-/** "hace 12 min", "hace 3 h", "hace 2 d". */
-function relative(epochSec: number): string {
-  const diff = Math.floor(Date.now() / 1000) - epochSec;
-  if (diff < 90) return "ahora mismo";
-  const min = Math.round(diff / 60);
-  if (min < 60) return `hace ${min} min`;
-  const h = Math.round(min / 60);
-  if (h < 24) return `hace ${h} h`;
-  return `hace ${Math.round(h / 24)} d`;
-}

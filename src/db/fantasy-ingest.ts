@@ -945,6 +945,64 @@ export async function snapshotBalances(leagueId: string): Promise<SyncOutcome> {
  * los demás se capturen. Perder el mercado de un día es una lástima; perder
  * también los precios por culpa del mercado sería absurdo.
  */
+/**
+ * La captura ligera: lo que de verdad cambia a lo largo del día.
+ *
+ * Existe porque **no todo tiene el mismo ritmo**. El precio de un jugador se
+ * recalcula una vez al día —comprobado: hay exactamente una fila de precio por
+ * jugador y día—, así que pedirlo cada diez minutos reescribiría el mismo
+ * número. Lo que sí se mueve entre las nueve de la mañana y las once de la
+ * noche son los movimientos de la liga y las pujas del mercado, y esas pujas
+ * **desaparecen al cerrar**: si nadie las mira a media tarde, se pierden.
+ *
+ * Son tres peticiones a LaLiga en vez de las dieciocho de la captura completa,
+ * lo que permite llamarla a menudo sin acercarse a su límite de peticiones.
+ *
+ * Recorre además el catálogo si hoy todavía no hay precios, para que un cron
+ * diario fallido se arregle solo en la primera visita del día.
+ */
+export async function syncFantasyLight(): Promise<SyncOutcome[]> {
+  const leagueId = fantasyLeagueId();
+  const outcomes: SyncOutcome[] = [];
+
+  const step = async (kind: SyncKind, run: () => Promise<SyncOutcome>) => {
+    try {
+      outcomes.push(await run());
+    } catch (err) {
+      outcomes.push({
+        kind,
+        ok: false,
+        rows: 0,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  // Autorreparación: si el cron nocturno no llegó, hoy no hay precios y toda la
+  // sección se quedaría con los de ayer sin decirlo.
+  try {
+    const date = today();
+    const [existing] = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(fantasyPrices)
+      .where(eq(fantasyPrices.date, date));
+    if (!existing || existing.n === 0) {
+      outcomes.push(...(await syncPlayersAndPrices()));
+    }
+  } catch {
+    // Que falle la comprobación no puede impedir el resto de la captura.
+  }
+
+  if (!leagueId) return outcomes;
+
+  await step("activity", () => syncActivity(leagueId));
+  await step("market", () => syncMarket(leagueId));
+  // Deja constancia del saldo con los movimientos ya archivados.
+  await step("balances", () => snapshotBalances(leagueId));
+
+  return outcomes;
+}
+
 export async function syncFantasy(): Promise<SyncOutcome[]> {
   const leagueId = fantasyLeagueId();
   const outcomes: SyncOutcome[] = [];

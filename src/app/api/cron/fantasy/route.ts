@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { backfillPriceHistory, syncFantasy } from "@/db/fantasy-ingest";
+import { backfillPriceHistory, syncFantasy, syncFantasyLight } from "@/db/fantasy-ingest";
 
 /**
  * La captura diaria de LaLiga Fantasy.
@@ -64,7 +64,11 @@ export async function GET(request: Request) {
     });
   }
 
-  const outcomes = await syncFantasy();
+  // `?light=1` corre solo lo que cambia durante el día: tres peticiones en vez
+  // de dieciocho. Es lo que dispara la app al abrirse, y tenerlo también aquí
+  // permite probarlo sin navegador.
+  const outcomes =
+    url.searchParams.get("light") === "1" ? await syncFantasyLight() : await syncFantasy();
 
   return NextResponse.json({
     ok: outcomes.every((o) => o.ok),

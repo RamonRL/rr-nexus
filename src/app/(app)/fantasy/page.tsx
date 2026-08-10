@@ -3,12 +3,18 @@ import { ActivityFeed } from "@/components/fantasy/ActivityFeed";
 import { ChangesDigest } from "@/components/fantasy/ChangesDigest";
 import { FantasyEmpty } from "@/components/fantasy/bits";
 import { ManagerLedger } from "@/components/fantasy/ManagerLedger";
+import { MyTeamBanner } from "@/components/fantasy/MyTeamBanner";
+import { WatchLists, type WatchItem } from "@/components/fantasy/WatchLists";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
-import { StatNumber } from "@/components/patterns/StatNumber";
-import { getFantasyChanges, getFantasyFeed, getFantasyLedger } from "@/db/fantasy-queries";
-import { fetchCurrentWeek } from "@/lib/bridges/fantasy";
-import { fantasyEuros } from "@/lib/fantasy";
-import { daysUntil } from "@/lib/today";
+import {
+  getFantasyChanges,
+  getFantasyClauses,
+  getFantasyFeed,
+  getFantasyLedger,
+  getFantasyMarket,
+  getFantasyRisk,
+} from "@/db/fantasy-queries";
+import { nowSeconds } from "@/lib/today";
 
 export const metadata: Metadata = {
   title: "Fantasy · Liga",
@@ -16,21 +22,61 @@ export const metadata: Metadata = {
 };
 
 export default async function FantasyLigaPage() {
-  const [ledger, feed, week, changes] = await Promise.all([
+  const now = nowSeconds();
+  const [ledger, feed, changes, market, clauses, risk] = await Promise.all([
     getFantasyLedger(),
     getFantasyFeed(500),
-    fetchCurrentWeek(),
     getFantasyChanges(),
+    getFantasyMarket(),
+    getFantasyClauses(),
+    getFantasyRisk(),
   ]);
 
   const hasChanges =
     changes.risers.length + changes.fallers.length + changes.clauseRaises.length +
-    changes.newListings.length + changes.moves.length > 0;
+    changes.moves.length > 0;
 
-  const leader = ledger.managers[0] ?? null;
-  const richest = [...ledger.managers].sort((a, b) => b.cash - a.cash)[0] ?? null;
-  const days = week.ok ? daysUntil(week.week.openingWeekDate) : null;
-  const preseason = days != null && days > 0;
+  const me = ledger.myTeamId
+    ? (ledger.managers.find((m) => m.teamId === ledger.myTeamId) ?? null)
+    : null;
+
+  /** Mis jugadores por orden de apertura de cláusula: a quién puedo perder antes. */
+  const myClauses: WatchItem[] = [...risk.players]
+    .sort((a, b) => (a.lockedUntil ?? 0) - (b.lockedUntil ?? 0))
+    .slice(0, 5)
+    .map((p) => ({
+      playerId: p.playerId,
+      nickname: p.nickname,
+      positionId: p.positionId,
+      marketValue: p.marketValue,
+      price: p.buyoutClause,
+      secondsToUnlock: Math.max(0, (p.lockedUntil ?? 0) - now),
+    }));
+
+  /** Lo que más sube del escaparate del juego. Sin dueño = lo vende el juego. */
+  const marketRisers: WatchItem[] = market.rows
+    .filter((r) => r.sellerName == null)
+    .sort((a, b) => b.deltaDay - a.deltaDay)
+    .slice(0, 5)
+    .map((r) => ({
+      playerId: r.playerId,
+      nickname: r.nickname,
+      positionId: r.positionId,
+      marketValue: r.marketValue,
+      price: r.salePrice,
+      delta: r.deltaDay,
+    }));
+
+  /** Rivales por orden de apertura: a quién puedo llevarme y cuándo. */
+  const rivalClauses: WatchItem[] = clauses.rows.slice(0, 5).map((r) => ({
+    playerId: r.playerId,
+    nickname: r.nickname,
+    positionId: r.positionId,
+    marketValue: r.marketValue,
+    price: r.buyoutClause,
+    secondsToUnlock: r.secondsToUnlock,
+    owner: r.ownerName,
+  }));
 
   if (ledger.managers.length === 0) {
     return (
@@ -44,49 +90,16 @@ export default async function FantasyLigaPage() {
 
   return (
     <div className="flex flex-col gap-10">
-      {/* La banda de cifras. Una sola brilla: la que contesta a la pregunta que
-          de verdad se hace uno al entrar. */}
-      <section className="spotlight relative isolate overflow-hidden rounded-lg border border-border px-6 py-8 sm:px-8">
-        <div className="halftone pointer-events-none absolute inset-0 -z-10 opacity-[0.04]" />
-        <div className="flex flex-wrap items-end gap-x-14 gap-y-8">
-          {preseason ? (
-            <StatNumber
-              value={days}
-              label="Días para el estreno"
-              sub={`Jornada ${week.ok ? week.week.weekNumber : "?"} · el mercado abre con ella`}
-              tone="accent"
-              glow
-            />
-          ) : (
-            <StatNumber
-              value={fantasyEuros(ledger.moneyMoved)}
-              label="Dinero movido"
-              sub={`${ledger.totalOperations} operaciones en la liga`}
-              tone="accent"
-              glow
-            />
-          )}
-          <StatNumber
-            value={leader ? fantasyEuros(leader.netWorth) : "—"}
-            label="Mayor patrimonio"
-            sub={leader?.managerName}
-          />
-          <StatNumber
-            value={richest ? fantasyEuros(richest.cash) : "—"}
-            label="Más caja"
-            sub={richest?.managerName}
-          />
-          <StatNumber
-            value={ledger.managers.length}
-            label="Participantes"
-            sub={
-              ledger.moneyMoved > 0
-                ? `${fantasyEuros(ledger.moneyMoved)} movidos`
-                : "Sin movimientos todavía"
-            }
-          />
-        </div>
-      </section>
+      {me ? (
+        <MyTeamBanner me={me} total={ledger.managers.length} />
+      ) : (
+        <FantasyEmpty title="Sin identificar tu equipo">
+          La captura todavía no ha resuelto cuál de los participantes eres. En
+          cuanto lo haga, aquí estará tu patrimonio, tu caja y tu posición.
+        </FantasyEmpty>
+      )}
+
+      <WatchLists mine={myClauses} market={marketRisers} rivals={rivalClauses} />
 
       {ledger.unknownTypes.length > 0 ? (
         <p className="rounded-lg border border-warning/40 bg-surface px-5 py-4 font-editorial text-sm text-muted-foreground">

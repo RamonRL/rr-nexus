@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { Delta, FantasyEmpty, Money, PlayerCell } from "@/components/fantasy/bits";
+import { Delta, FantasyEmpty, Money, PlayerCell, TrendArrow } from "@/components/fantasy/bits";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
 import { getFantasySquads, type SquadView } from "@/db/fantasy-queries";
-import { fantasyEuros, formatCountdown } from "@/lib/fantasy";
+import { fantasyEuros, formatCountdown, priceTrend } from "@/lib/fantasy";
 import { nowSeconds } from "@/lib/today";
 import { cn } from "@/rr-design/components/cn";
 
@@ -104,13 +104,16 @@ function Squad({ squad, now }: { squad: SquadView; now: number }) {
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[38rem] border-collapse">
+          <table className="w-full min-w-[44rem] border-collapse">
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
                 <th scope="col" className="px-4 py-2 text-left">Jugador</th>
                 <th scope="col" className="px-3 py-2 text-right">Valor</th>
                 <th scope="col" className="px-3 py-2 text-right">Hoy</th>
                 <th scope="col" className="px-3 py-2 text-right">7 días</th>
+                <th scope="col" className="px-3 py-2 text-center" title="Si hoy se mueve mejor o peor que ayer">
+                  Tendencia
+                </th>
                 <th scope="col" className="px-3 py-2 text-right">Cláusula</th>
                 <th scope="col" className="px-3 py-2 text-right">Blindada</th>
               </tr>
@@ -139,6 +142,9 @@ function Squad({ squad, now }: { squad: SquadView; now: number }) {
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <Delta value={p.deltaWeek} />
+                    </td>
+                    <td className="px-3 py-2.5 text-center">
+                      <TrendArrow trend={priceTrend(p.deltaDay, p.deltaPrevDay)} />
                     </td>
                     <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
                       {p.buyoutClause ? fantasyEuros(p.buyoutClause) : "—"}

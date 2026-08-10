@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -73,7 +74,13 @@ export async function getFantasySync(): Promise<SyncRow[]> {
  * así que se añade aquí y no en la lógica pura del replay: se calcula sumando
  * la variación de hoy de cada jugador de su plantilla.
  */
-export type LedgerRow = ManagerLedger & { dailyRise: number };
+export type LedgerRow = ManagerLedger & {
+  dailyRise: number;
+  /** De la clasificación, no del libro mayor. */
+  position: number | null;
+  points: number | null;
+  squadSize: number;
+};
 
 export type LedgerView = {
   managers: LedgerRow[];
@@ -101,7 +108,7 @@ const EMPTY_LEDGER: LedgerView = {
  * sobre el presupuesto de partida, que es la única forma de saber cuánto tiene
  * cada uno.
  */
-export async function getFantasyLedger(): Promise<LedgerView> {
+export const getFantasyLedger = cache(async function getFantasyLedger(): Promise<LedgerView> {
   return safe(
     "ledger",
     async () => {
@@ -164,6 +171,7 @@ export async function getFantasyLedger(): Promise<LedgerView> {
       // jugadores sobre la foto más reciente.
       const squadDate = await latestDate(fantasySquads);
       const rises: Record<string, number> = {};
+      const squadSizes: Record<string, number> = {};
       if (squadDate) {
         const [squad, prices] = await Promise.all([
           db.select().from(fantasySquads).where(eq(fantasySquads.date, squadDate)),
@@ -171,12 +179,27 @@ export async function getFantasyLedger(): Promise<LedgerView> {
         ]);
         for (const s of squad) {
           rises[s.teamId] = (rises[s.teamId] ?? 0) + (prices.get(s.playerId)?.deltaDay ?? 0);
+          squadSizes[s.teamId] = (squadSizes[s.teamId] ?? 0) + 1;
         }
+      }
+
+      // Posición y puntos son de la clasificación del juego, no del libro
+      // mayor: son lo único de la portada que no se reconstruye.
+      const standingOf = new Map<string, { position: number | null; points: number | null }>();
+      if (latestWeek != null) {
+        const rows_ = await db
+          .select()
+          .from(fantasyStandings)
+          .where(eq(fantasyStandings.week, latestWeek));
+        for (const r of rows_) standingOf.set(r.teamId, { position: r.position, points: r.points });
       }
 
       const rows: LedgerRow[] = result.managers.map((m) => ({
         ...m,
         dailyRise: rises[m.teamId] ?? 0,
+        position: standingOf.get(m.teamId)?.position ?? null,
+        points: standingOf.get(m.teamId)?.points ?? null,
+        squadSize: squadSizes[m.teamId] ?? 0,
       }));
 
       return {
@@ -189,7 +212,7 @@ export async function getFantasyLedger(): Promise<LedgerView> {
     },
     EMPTY_LEDGER,
   );
-}
+});
 
 /* ── El libro mayor ──────────────────────────────────────────────────────── */
 
@@ -312,7 +335,7 @@ export type PriceInfo = {
  * Se leen los últimos ocho días de golpe y se calcula en memoria: son unas
  * cinco mil filas y una consulta, frente a una consulta por jugador.
  */
-async function priceIndex(): Promise<Map<string, PriceInfo>> {
+const priceIndex = cache(async function priceIndex(): Promise<Map<string, PriceInfo>> {
   const last = await latestDate(fantasyPrices);
   if (!last) return new Map();
 
@@ -347,7 +370,7 @@ async function priceIndex(): Promise<Map<string, PriceInfo>> {
     });
   }
   return out;
-}
+});
 
 /* ── El mercado ──────────────────────────────────────────────────────────── */
 
@@ -555,6 +578,8 @@ export type SquadPlayerRow = {
   playerStatus: string | null;
   marketValue: number;
   deltaDay: number;
+  /** La de ayer. Comparada con la de hoy da la tendencia. */
+  deltaPrevDay: number;
   deltaWeek: number;
   buyoutClause: number | null;
   lockedUntil: number | null;
@@ -600,6 +625,7 @@ export async function getFantasySquads(): Promise<{ date: string | null; squads:
           playerStatus: p.playerStatus,
           marketValue: price?.marketValue ?? 0,
           deltaDay: price?.deltaDay ?? 0,
+          deltaPrevDay: price?.deltaPrevDay ?? 0,
           deltaWeek: price?.deltaWeek ?? 0,
           buyoutClause: r.buyoutClause,
           lockedUntil: r.buyoutClauseLockedUntil,
@@ -675,6 +701,7 @@ export async function getFantasyCatalog(): Promise<CatalogRow[]> {
             playerStatus: p.playerStatus,
             marketValue,
             deltaDay: price?.deltaDay ?? 0,
+            deltaPrevDay: price?.deltaPrevDay ?? 0,
             deltaWeek: price?.deltaWeek ?? 0,
             buyoutClause: owned?.buyoutClause ?? null,
             lockedUntil: owned?.buyoutClauseLockedUntil ?? null,

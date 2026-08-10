@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Gavel, ShoppingBag, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeftRight, Gavel, TrendingDown, TrendingUp } from "lucide-react";
 import type { ChangeRow, ChangesView } from "@/db/fantasy-queries";
 import { PositionChip } from "@/components/fantasy/bits";
 import { fantasyEuros } from "@/lib/fantasy";
@@ -20,7 +20,6 @@ export function ChangesDigest({ changes }: { changes: ChangesView }) {
     { key: "risers", title: "Más suben", icon: TrendingUp, rows: changes.risers, tone: "success" as const },
     { key: "fallers", title: "Más bajan", icon: TrendingDown, rows: changes.fallers, tone: "danger" as const },
     { key: "clauses", title: "Cláusulas pagadas", icon: Gavel, rows: changes.clauseRaises, tone: "warning" as const },
-    { key: "listings", title: "En el mercado del juego", icon: ShoppingBag, rows: changes.newListings, tone: "muted" as const },
     { key: "moves", title: "Cambian de dueño", icon: ArrowLeftRight, rows: changes.moves, tone: "muted" as const },
   ].filter((b) => b.rows.length > 0);
 

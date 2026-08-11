@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { syncFantasy, syncFantasyLight } from "@/db/fantasy-ingest";
 import { secondsSinceLastSync } from "@/db/fantasy-ingest";
+import { getFantasyManagerProfile, type ManagerProfile } from "@/db/fantasy-queries";
 import { getCurrentUser } from "@/lib/auth-server";
 
 /**
@@ -35,6 +36,22 @@ export type RefreshResult = {
   /** Movimientos nuevos archivados, si los hubo. */
   newEvents: number;
 };
+
+/**
+ * La ficha de un participante, a demanda.
+ *
+ * Es una lectura y no una mutación, pero va por Server Action y no por una ruta
+ * de API porque `src/app/api/` está reservado en este repo a endpoints públicos
+ * con token, y esto es privado. Traer las ocho fichas por adelantado en la
+ * portada sería multiplicar su peso por algo que casi nunca se abre.
+ */
+export async function managerProfileAction(
+  teamId: string,
+): Promise<ManagerProfile | null> {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  return getFantasyManagerProfile(teamId);
+}
 
 export async function refreshFantasyAction(options?: {
   /** `true` fuerza aunque el dato esté fresco: es el botón manual. */

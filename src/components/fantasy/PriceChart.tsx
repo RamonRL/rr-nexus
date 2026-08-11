@@ -22,8 +22,12 @@ const PAD_B = 22;
 
 export function PriceChart({
   series,
+  label = "precio",
 }: {
   series: { date: string; marketValue: number }[];
+  /** Qué serie es, para la etiqueta accesible. La misma pieza sirve para el
+   *  precio de un jugador y para el patrimonio de un mánager. */
+  label?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -63,7 +67,7 @@ export function PriceChart({
           viewBox={`0 0 ${W} ${H}`}
           className="h-auto w-full touch-none"
           role="img"
-          aria-label={`Evolución del precio entre ${first.date} y ${last.date}`}
+          aria-label={`Evolución del ${label} entre ${first.date} y ${last.date}`}
           onMouseLeave={() => setHover(null)}
           onMouseMove={(e) => {
             const box = e.currentTarget.getBoundingClientRect();

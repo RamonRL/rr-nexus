@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { BalanceSparkline } from "@/components/fantasy/BalanceSparkline";
 import { Delta } from "@/components/fantasy/bits";
+import { ManagerDialog } from "@/components/fantasy/ManagerDialog";
 import type { LedgerRow } from "@/db/fantasy-queries";
 import { fantasyEuros, maxBid, totalEarned, totalSpent } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
@@ -182,15 +183,13 @@ export function ManagerLedger({
                     </span>
                   </td>
 
-                  <td className="px-3 py-2.5">
-                    <span
-                      className={cn(
-                        "truncate font-editorial text-sm",
-                        isMe && "text-accent",
-                      )}
-                    >
-                      {m.managerName}
-                    </span>
+                  <td className="max-w-[12rem] px-3 py-2.5">
+                    <ManagerDialog
+                      teamId={m.teamId}
+                      name={m.managerName}
+                      isMe={isMe}
+                      className="block w-full font-editorial text-sm"
+                    />
                   </td>
 
                   <td className="tabular px-3 py-2.5 text-right font-display text-base leading-none">

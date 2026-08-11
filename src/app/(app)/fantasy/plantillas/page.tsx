@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { Delta, FantasyEmpty, Money, PlayerCell, TrendArrow } from "@/components/fantasy/bits";
+import { ManagerDialog } from "@/components/fantasy/ManagerDialog";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
 import { getFantasySquads, type SquadView } from "@/db/fantasy-queries";
 import { fantasyEuros, formatCountdown, priceTrend } from "@/lib/fantasy";
 import { nowSeconds } from "@/lib/today";
-import { cn } from "@/rr-design/components/cn";
 
 export const metadata: Metadata = {
   title: "Fantasy · Plantillas",
@@ -86,13 +86,12 @@ function Squad({ squad, now }: { squad: SquadView; now: number }) {
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2
-          className={cn(
-            "font-display text-2xl leading-none",
-            squad.isMe && "text-accent",
-          )}
-        >
-          {squad.managerName}
+        <h2 className="font-display text-2xl leading-none">
+          <ManagerDialog
+            teamId={squad.teamId}
+            name={squad.managerName}
+            isMe={squad.isMe}
+          />
         </h2>
         <p className="flex items-center gap-4">
           <span className="tabular font-mono text-xs text-muted-foreground">

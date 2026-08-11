@@ -4,6 +4,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   fantasyActivity,
+  fantasyBalances,
   fantasyClauseRaises,
   fantasyManagers,
   fantasyMarket,
@@ -732,6 +733,165 @@ export async function getFantasyPriceSeries(playerId: string) {
         .where(eq(fantasyPrices.playerId, playerId))
         .orderBy(fantasyPrices.date),
     [],
+  );
+}
+
+/* ── Ficha de mánager ────────────────────────────────────────────────────── */
+
+export type ManagerClauseRaise = {
+  date: string;
+  playerId: string;
+  nickname: string;
+  positionId: number;
+  manualRise: number;
+  cost: number;
+};
+
+export type ManagerProfile = {
+  manager: LedgerRow;
+  squad: SquadPlayerRow[];
+  /** Sus movimientos, del más reciente al más antiguo. */
+  moves: FeedRow[];
+  clauseRaises: ManagerClauseRaise[];
+  /** La serie de la gráfica, ya elegida. */
+  series: { date: string; value: number }[];
+  /**
+   * Qué serie se está enseñando. El patrimonio sale de las fotos diarias y
+   * necesita días acumulados; hasta entonces se cae a la caja, que el replay
+   * conoce movimiento a movimiento. La pantalla lo dice: no se hace pasar una
+   * por la otra.
+   */
+  seriesKind: "patrimonio" | "caja";
+  /** Cuántos días de foto hay, para poder explicar una gráfica corta. */
+  snapshotDays: number;
+};
+
+/**
+ * Todo lo que se sabe de un participante, para su tarjeta.
+ *
+ * Se resuelve a demanda al abrir la tarjeta y no en la carga de la página: son
+ * ocho mánagers y traer la plantilla y el historial de todos por si acaso
+ * multiplicaría el peso de la portada para algo que casi nunca se mira.
+ */
+export async function getFantasyManagerProfile(
+  teamId: string,
+): Promise<ManagerProfile | null> {
+  return safe(
+    "managerProfile",
+    async () => {
+      const ledger = await getFantasyLedger();
+      const manager = ledger.managers.find((m) => m.teamId === teamId);
+      if (!manager) return null;
+
+      const squadDate = await latestDate(fantasySquads);
+
+      const [squadRows, players, prices, balances, raises, activity, managers] =
+        await Promise.all([
+          squadDate
+            ? db
+                .select()
+                .from(fantasySquads)
+                .where(
+                  and(eq(fantasySquads.date, squadDate), eq(fantasySquads.teamId, teamId)),
+                )
+            : Promise.resolve([]),
+          db.select().from(fantasyPlayers),
+          priceIndex(),
+          db
+            .select()
+            .from(fantasyBalances)
+            .where(eq(fantasyBalances.teamId, teamId))
+            .orderBy(fantasyBalances.date),
+          db
+            .select()
+            .from(fantasyClauseRaises)
+            .where(eq(fantasyClauseRaises.teamId, teamId))
+            .orderBy(desc(fantasyClauseRaises.date)),
+          db
+            .select()
+            .from(fantasyActivity)
+            .orderBy(desc(fantasyActivity.at))
+            .limit(400),
+          db.select().from(fantasyManagers),
+        ]);
+
+      const playerOf = new Map(players.map((p) => [p.playerId, p]));
+      const nameOf = new Map(managers.map((m) => [m.teamId, m.managerName]));
+
+      const squad: SquadPlayerRow[] = squadRows
+        .flatMap((s) => {
+          const p = playerOf.get(s.playerId);
+          if (!p) return [];
+          const price = prices.get(s.playerId);
+          return [
+            {
+              playerId: s.playerId,
+              nickname: p.nickname,
+              image: p.image,
+              positionId: p.positionId,
+              playerStatus: p.playerStatus,
+              marketValue: price?.marketValue ?? 0,
+              deltaDay: price?.deltaDay ?? 0,
+              deltaPrevDay: price?.deltaPrevDay ?? 0,
+              deltaWeek: price?.deltaWeek ?? 0,
+              buyoutClause: s.buyoutClause,
+              lockedUntil: s.buyoutClauseLockedUntil,
+              lastSeasonPoints: p.lastSeasonPoints,
+            },
+          ];
+        })
+        .sort((a, b) => a.positionId - b.positionId || b.marketValue - a.marketValue);
+
+      const moves: FeedRow[] = activity
+        .filter((r) => r.fromTeamId === teamId || r.toTeamId === teamId)
+        .map((r) => {
+          const p = r.playerId ? playerOf.get(r.playerId) : undefined;
+          return {
+            eventKey: r.eventKey,
+            at: r.at,
+            activityTypeId: r.activityTypeId,
+            amount: r.amount,
+            fromName: r.fromTeamId ? (nameOf.get(r.fromTeamId) ?? null) : null,
+            toName: r.toTeamId ? (nameOf.get(r.toTeamId) ?? null) : null,
+            playerName: p?.nickname ?? null,
+            playerImage: p?.image ?? null,
+          };
+        });
+
+      // Tres puntos es el mínimo para que una línea diga algo; con menos, la
+      // caja del replay tiene un punto por operación y cuenta mucho más.
+      const usePatrimonio = balances.length >= 3;
+      const series = usePatrimonio
+        ? balances.map((b) => ({ date: b.date, value: b.netWorth }))
+        : manager.history.map((h) => ({
+            date: new Date(h.at * 1000).toISOString().slice(0, 10),
+            value: h.balance,
+          }));
+
+      return {
+        manager,
+        squad,
+        moves,
+        clauseRaises: raises.flatMap((r) => {
+          const p = playerOf.get(r.playerId);
+          if (!p) return [];
+          return [
+            {
+              date: r.date,
+              playerId: r.playerId,
+              nickname: p.nickname,
+              positionId: p.positionId,
+              manualRise: r.manualRise,
+              cost: r.cost,
+            },
+          ];
+        }),
+        series,
+        seriesKind: usePatrimonio ? "patrimonio" : "caja",
+        snapshotDays: balances.length,
+      };
+    },
+    null,
   );
 }
 

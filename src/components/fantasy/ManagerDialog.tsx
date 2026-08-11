@@ -20,10 +20,11 @@ import {
   formatCountdown,
   maxBid,
   priceTrend,
+  sliceByDays,
   totalEarned,
   totalSpent,
 } from "@/lib/fantasy";
-import { nowSeconds } from "@/lib/today";
+import { nowSeconds, today } from "@/lib/today";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -94,7 +95,7 @@ export function ManagerDialog({
 }
 
 function Profile({ profile }: { profile: ManagerProfile }) {
-  const { manager: m, squad, moves, clauseRaises, series, seriesKind } = profile;
+  const { manager: m, squad, moves, clauseRaises } = profile;
   const now = nowSeconds();
   const raisesTotal = clauseRaises.reduce((s, r) => s + r.cost, 0);
 
@@ -169,24 +170,7 @@ function Profile({ profile }: { profile: ManagerProfile }) {
         />
       </dl>
 
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <Eyebrow>Evolución {seriesKind === "patrimonio" ? "del patrimonio" : "de la caja"}</Eyebrow>
-          {seriesKind === "caja" ? (
-            // Se dice qué serie es en vez de hacer pasar una por la otra: el
-            // patrimonio sale de las fotos diarias y aún no hay suficientes.
-            <p className="font-editorial text-xs text-muted-foreground">
-              El patrimonio necesita más días de foto; por ahora, la caja
-            </p>
-          ) : null}
-        </div>
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <PriceChart
-            label={seriesKind}
-            series={series.map((p) => ({ date: p.date, marketValue: p.value }))}
-          />
-        </div>
-      </section>
+      <Evolution netWorth={profile.netWorthSeries} cash={profile.cashSeries} />
 
       {moves.length > 0 ? (
         <section className="flex flex-col gap-3">
@@ -294,6 +278,134 @@ function Profile({ profile }: { profile: ManagerProfile }) {
         )}
       </section>
     </div>
+  );
+}
+
+type Serie = { date: string; value: number }[];
+
+/** Atajos de ventana. `null` es todo el histórico. */
+const RANGES: { days: number | null; label: string }[] = [
+  { days: 7, label: "7 d" },
+  { days: 30, label: "30 d" },
+  { days: null, label: "Todo" },
+];
+
+/**
+ * La evolución, con sus dos lecturas.
+ *
+ * Patrimonio y caja cuentan cosas distintas y conviene poder alternar: el
+ * patrimonio dice cuánto vale el equipo entero y sube solo con que suban los
+ * precios; la caja dice cuánto dinero queda y solo se mueve cuando su dueño
+ * compra o vende. Mirar una sin la otra engaña.
+ *
+ * El patrimonio va por defecto, aunque de momento sea la serie corta: sale de
+ * las fotos diarias y gana un punto al día.
+ */
+function Evolution({ netWorth, cash }: { netWorth: Serie; cash: Serie }) {
+  const [kind, setKind] = useState<"patrimonio" | "caja">("patrimonio");
+  // La ventana es un número de días editable a mano; los atajos solo la fijan.
+  const [days, setDays] = useState<number | null>(30);
+
+  const full = kind === "patrimonio" ? netWorth : cash;
+
+  // El recorte vive en lógica pura y con tests: es donde se cuelan los
+  // off-by-one, y la caja tiene varios puntos el mismo día.
+  const series = sliceByDays(full, days, today());
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 border-b border-border">
+          {(["patrimonio", "caja"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              aria-current={kind === k ? "true" : undefined}
+              className={cn(
+                "-mb-px border-b-2 px-3 py-1.5 outline-none",
+                "font-mono text-[0.55rem] uppercase tracking-[0.2em]",
+                "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+                "focus-visible:ring-2 focus-visible:ring-accent",
+                kind === k
+                  ? "border-accent text-accent"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {RANGES.map((r) => (
+            <button
+              key={r.label}
+              type="button"
+              onClick={() => setDays(r.days)}
+              aria-pressed={days === r.days}
+              className={cn(
+                "rounded-full border px-2 py-0.5 font-mono text-[0.5rem] uppercase tracking-[0.14em] outline-none",
+                "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+                "focus-visible:ring-2 focus-visible:ring-accent",
+                days === r.days
+                  ? "border-accent/60 bg-accent/10 text-accent"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+
+          {/* La ventana a medida. Vacío = todo el histórico, que es lo mismo que
+              dice el atajo "Todo": una sola noción de rango, dos maneras de
+              fijarla. */}
+          <label className="flex items-center gap-1 rounded-full border border-border pl-2 pr-1 focus-within:border-accent/60">
+            <span className="sr-only">Días visibles</span>
+            <input
+              type="number"
+              min={1}
+              max={999}
+              inputMode="numeric"
+              value={days ?? ""}
+              placeholder="todo"
+              onChange={(e) => {
+                // Solo se topa por arriba: acotar también por abajo reescribiría
+                // los dígitos mientras se teclea ("1" → "2" → "25").
+                const n = Number.parseInt(e.target.value, 10);
+                setDays(Number.isFinite(n) ? Math.min(999, Math.max(1, n)) : null);
+              }}
+              className={cn(
+                "tabular w-12 bg-transparent py-0.5 text-right font-mono text-[0.5rem]",
+                "uppercase tracking-[0.14em] text-foreground outline-none",
+                "placeholder:text-muted-foreground",
+                "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+              )}
+            />
+            <span className="font-mono text-[0.5rem] uppercase tracking-[0.14em] text-muted-foreground">
+              d
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-border bg-surface p-4">
+        {series.length < 2 ? (
+          <p className="py-6 text-center font-editorial text-sm text-muted-foreground">
+            {kind === "patrimonio"
+              ? "El patrimonio se guarda una vez al día y todavía no hay dos fotos que comparar."
+              : "Sin movimientos con los que dibujar la caja."}
+          </p>
+        ) : (
+          <PriceChart
+            label={kind}
+            // La caja tiene un punto por operación, no por día.
+            unit={kind === "caja" ? "movimientos" : "días"}
+            series={series.map((p) => ({ date: p.date, marketValue: p.value }))}
+          />
+        )}
+      </div>
+    </section>
   );
 }
 

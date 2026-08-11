@@ -23,11 +23,18 @@ const PAD_B = 22;
 export function PriceChart({
   series,
   label = "precio",
+  unit = "días",
 }: {
   series: { date: string; marketValue: number }[];
   /** Qué serie es, para la etiqueta accesible. La misma pieza sirve para el
    *  precio de un jugador y para el patrimonio de un mánager. */
   label?: string;
+  /**
+   * Qué cuenta el pie de la gráfica. El precio y el patrimonio tienen un punto
+   * por día, pero la caja tiene uno por operación: decir "días" ahí sería
+   * mentir sobre el eje.
+   */
+  unit?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -151,7 +158,7 @@ export function PriceChart({
         <span>{formatDay(first.date)}</span>
         <span className="tabular">
           {overall >= 0 ? "+" : "−"}
-          {fantasyEuros(Math.abs(overall))} en {series.length} días
+          {fantasyEuros(Math.abs(overall))} en {series.length} {unit}
         </span>
         <span>{formatDay(last.date)}</span>
       </div>

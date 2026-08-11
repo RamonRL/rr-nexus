@@ -16,6 +16,7 @@ import {
   relativeDayLabel,
   replayLedger,
   sellToBid,
+  sliceByDays,
   totalEarned,
   totalSpent,
 } from "./fantasy";
@@ -587,6 +588,56 @@ describe("precios", () => {
     expect(pointsPerMillion(60, 20_000_000)).toBe(3);
     expect(pointsPerMillion(25, 5_000_000)).toBe(5);
     expect(pointsPerMillion(10, 0)).toBe(0);
+  });
+});
+
+describe("sliceByDays", () => {
+  const HOY = "2026-08-11";
+  const serie = [
+    { date: "2026-07-01", value: 1 },
+    { date: "2026-08-01", value: 2 },
+    { date: "2026-08-09", value: 3 },
+    { date: "2026-08-10", value: 4 },
+    { date: "2026-08-11", value: 5 },
+  ];
+
+  it("sin rango devuelve todo", () => {
+    expect(sliceByDays(serie, null, HOY)).toHaveLength(5);
+  });
+
+  it("recorta por fecha, no por número de puntos", () => {
+    // Siete días atrás es el 4 de agosto: entran los tres últimos.
+    expect(sliceByDays(serie, 7, HOY).map((p) => p.value)).toEqual([3, 4, 5]);
+  });
+
+  it("un rango más ancho entra más historia", () => {
+    expect(sliceByDays(serie, 30, HOY).map((p) => p.value)).toEqual([2, 3, 4, 5]);
+  });
+
+  it("varios puntos del mismo día cuentan como un día", () => {
+    // Es el caso de la caja: tres operaciones el mismo día.
+    const caja = [
+      { date: "2026-07-01", value: 100 },
+      { date: "2026-08-11", value: 90 },
+      { date: "2026-08-11", value: 80 },
+      { date: "2026-08-11", value: 70 },
+    ];
+    expect(sliceByDays(caja, 7, HOY).map((p) => p.value)).toEqual([90, 80, 70]);
+  });
+
+  it("si el recorte deja menos de dos puntos devuelve la serie entera", () => {
+    // Con un solo punto en rango no hay línea que dibujar; mejor pasarse que
+    // enseñar un hueco vacío.
+    const dispersa = [
+      { date: "2026-01-01", value: 1 },
+      { date: "2026-08-11", value: 2 },
+    ];
+    expect(sliceByDays(dispersa, 7, HOY)).toHaveLength(2);
+  });
+
+  it("una serie de menos de dos puntos se devuelve tal cual", () => {
+    expect(sliceByDays([{ date: HOY, value: 1 }], 7, HOY)).toHaveLength(1);
+    expect(sliceByDays([], 7, HOY)).toHaveLength(0);
   });
 });
 

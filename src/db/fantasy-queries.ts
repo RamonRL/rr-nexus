@@ -753,17 +753,16 @@ export type ManagerProfile = {
   /** Sus movimientos, del más reciente al más antiguo. */
   moves: FeedRow[];
   clauseRaises: ManagerClauseRaise[];
-  /** La serie de la gráfica, ya elegida. */
-  series: { date: string; value: number }[];
   /**
-   * Qué serie se está enseñando. El patrimonio sale de las fotos diarias y
-   * necesita días acumulados; hasta entonces se cae a la caja, que el replay
-   * conoce movimiento a movimiento. La pantalla lo dice: no se hace pasar una
-   * por la otra.
+   * Patrimonio día a día, de las fotos diarias. Es la serie por defecto, pero
+   * solo crece una vez al día: recién estrenado el módulo es corta.
    */
-  seriesKind: "patrimonio" | "caja";
-  /** Cuántos días de foto hay, para poder explicar una gráfica corta. */
-  snapshotDays: number;
+  netWorthSeries: { date: string; value: number }[];
+  /**
+   * Caja tras cada movimiento, del replay del libro mayor. Es densa desde el
+   * primer día porque tiene un punto por operación, no por día.
+   */
+  cashSeries: { date: string; value: number }[];
 };
 
 /**
@@ -858,15 +857,19 @@ export async function getFantasyManagerProfile(
           };
         });
 
-      // Tres puntos es el mínimo para que una línea diga algo; con menos, la
-      // caja del replay tiene un punto por operación y cuenta mucho más.
-      const usePatrimonio = balances.length >= 3;
-      const series = usePatrimonio
-        ? balances.map((b) => ({ date: b.date, value: b.netWorth }))
-        : manager.history.map((h) => ({
-            date: new Date(h.at * 1000).toISOString().slice(0, 10),
-            value: h.balance,
-          }));
+      const netWorthSeries = balances.map((b) => ({ date: b.date, value: b.netWorth }));
+
+      // La caja arranca en el presupuesto de partida: sin ese punto, un mánager
+      // con una sola operación saldría como una línea plana en vez de como una
+      // caída, y el mínimo de la gráfica sería el propio saldo actual.
+      const cashPoints = manager.history.map((h) => ({
+        date: new Date(h.at * 1000).toISOString().slice(0, 10),
+        value: h.balance,
+      }));
+      const cashSeries =
+        cashPoints.length > 0
+          ? [{ date: cashPoints[0].date, value: manager.initialBudget }, ...cashPoints]
+          : [];
 
       return {
         manager,
@@ -886,9 +889,8 @@ export async function getFantasyManagerProfile(
             },
           ];
         }),
-        series,
-        seriesKind: usePatrimonio ? "patrimonio" : "caja",
-        snapshotDays: balances.length,
+        netWorthSeries,
+        cashSeries,
       };
     },
     null,

@@ -485,6 +485,34 @@ export function classifyClauseChange({
   };
 }
 
+/**
+ * Recorta una serie a los últimos `days` días.
+ *
+ * El corte es **por fecha y no por número de puntos**: la serie de caja tiene
+ * varios puntos el mismo día —uno por operación—, así que quedarse con "los
+ * últimos siete" no daría siete días.
+ *
+ * Si el recorte deja menos de dos puntos devuelve la serie entera: una gráfica
+ * necesita dos puntos para ser una línea, y es mejor enseñar más de lo pedido
+ * que un hueco vacío por haber elegido un rango demasiado corto.
+ *
+ * `days` nulo significa todo el histórico.
+ */
+export function sliceByDays<T extends { date: string }>(
+  series: T[],
+  days: number | null,
+  today: string,
+): T[] {
+  if (days == null || series.length < 2) return series;
+
+  const cut = new Date(`${today}T12:00:00Z`);
+  cut.setUTCDate(cut.getUTCDate() - days);
+  const from = cut.toISOString().slice(0, 10);
+
+  const inRange = series.filter((p) => p.date >= from);
+  return inRange.length >= 2 ? inRange : series;
+}
+
 export type DailyMove = {
   date: string;
   /** Precio al cerrar ese día. */

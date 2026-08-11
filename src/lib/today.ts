@@ -29,6 +29,36 @@ export function today(now: Date = new Date()): IsoDate {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+const OFFSET = new Intl.DateTimeFormat("en-US", {
+  timeZone: TIME_ZONE,
+  timeZoneName: "longOffset",
+});
+
+/**
+ * El instante en que empieza un día natural de Madrid, en epoch de segundos.
+ *
+ * Hace falta para poder cortar el libro mayor por días: "el saldo con el que
+ * amaneció el 10 de agosto" son los eventos con `at` anterior a este corte. Sin
+ * el huso, un `${date}T00:00:00Z` metería en el día siguiente los movimientos de
+ * las dos últimas horas de la noche.
+ *
+ * El desplazamiento se lee del propio huso en vez de darlo por supuesto, porque
+ * España cambia de +01:00 a +02:00 dos veces al año. Se consulta a medianoche
+ * UTC del día pedido: el único caso en que eso no coincide con el huso vigente a
+ * medianoche local es el domingo del cambio de hora, y el salto es de una hora
+ * en plena madrugada, donde el juego nunca mueve dinero.
+ */
+export function dayStartSeconds(date: IsoDate): number {
+  const utcMidnight = new Date(`${date}T00:00:00Z`);
+  const name =
+    OFFSET.formatToParts(utcMidnight).find((p) => p.type === "timeZoneName")?.value ?? "GMT+00:00";
+  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name);
+  const minutes = match
+    ? (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]))
+    : 0;
+  return Math.floor(utcMidnight.getTime() / 1000) - minutes * 60;
+}
+
 const LONG_DATE = new Intl.DateTimeFormat("es-ES", {
   timeZone: TIME_ZONE,
   weekday: "long",

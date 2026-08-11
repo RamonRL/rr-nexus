@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { backfillPriceHistory, syncFantasy, syncFantasyLight } from "@/db/fantasy-ingest";
+import {
+  backfillPriceHistory,
+  rebuildBalances,
+  syncFantasy,
+  syncFantasyLight,
+} from "@/db/fantasy-ingest";
 
 /**
  * La captura diaria de LaLiga Fantasy.
@@ -62,6 +67,14 @@ export async function GET(request: Request) {
       nextOffset: outcome.nextOffset,
       outcomes: [outcome],
     });
+  }
+
+  // `?rebuild=1` rehace el cuaderno de patrimonio de todos los días pasados a
+  // partir de las fotos ya archivadas. No habla con LaLiga: es puro recálculo,
+  // de disparar a mano cuando se corrige una regla.
+  if (url.searchParams.get("rebuild") === "1") {
+    const outcome = await rebuildBalances();
+    return NextResponse.json({ ok: outcome.ok, ms: Date.now() - started, outcomes: [outcome] });
   }
 
   // `?light=1` corre solo lo que cambia durante el día: tres peticiones en vez

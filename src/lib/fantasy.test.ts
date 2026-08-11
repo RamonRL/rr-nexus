@@ -606,8 +606,24 @@ describe("sliceByDays", () => {
   });
 
   it("recorta por fecha, no por número de puntos", () => {
-    // Siete días atrás es el 4 de agosto: entran los tres últimos.
+    // Una ventana de siete días empieza el 5 de agosto: entran los tres últimos.
     expect(sliceByDays(serie, 7, HOY).map((p) => p.value)).toEqual([3, 4, 5]);
+  });
+
+  it("una ventana de N días no puede enseñar N+1 días", () => {
+    // El off-by-one que tenía: pedir 7 y ver 8 puntos porque el corte incluía
+    // también el octavo día hacia atrás.
+    const ocho = Array.from({ length: 8 }, (_, i) => ({
+      date: `2026-08-${String(4 + i).padStart(2, "0")}`,
+      value: i,
+    }));
+    expect(sliceByDays(ocho, 7, HOY)).toHaveLength(7);
+    expect(sliceByDays(ocho, 8, HOY)).toHaveLength(8);
+    expect(sliceByDays(ocho, 3, HOY).map((p) => p.date)).toEqual([
+      "2026-08-09",
+      "2026-08-10",
+      "2026-08-11",
+    ]);
   });
 
   it("un rango más ancho entra más historia", () => {

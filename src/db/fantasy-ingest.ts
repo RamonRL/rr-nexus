@@ -29,8 +29,15 @@ import {
   fetchTeam,
 } from "@/lib/bridges/fantasy";
 import { getFantasyLedger } from "@/db/fantasy-queries";
-import { ACTIVITY, classifyClauseChange, totalEarned, totalSpent } from "@/lib/fantasy";
-import { today } from "@/lib/today";
+import {
+  ACTIVITY,
+  classifyClauseChange,
+  type LedgerEvent,
+  replayLedger,
+  totalEarned,
+  totalSpent,
+} from "@/lib/fantasy";
+import { dayStartSeconds, today } from "@/lib/today";
 
 /**
  * La captura diaria de LaLiga Fantasy.
@@ -866,14 +873,60 @@ export async function syncWeekPoints(week: number): Promise<SyncOutcome> {
 /* ── Cuaderno de bitácora de saldos ─────────────────────────────────────── */
 
 /**
- * Archiva el saldo reconstruido de cada participante, día a día.
+ * El valor de cada plantilla en una fecha: la foto de ese día, a precio de ese
+ * día.
  *
- * Nada de la app lee esta tabla para pintar: existe para poder auditar. El
- * saldo sale de reproducir el libro mayor completo, y si algún día se descubre
- * que un tipo de evento estaba mal interpretado, sin este cuaderno habría que
- * recalcular la temporada entera sin saber en qué punto se torció. Con él se
- * compara el recálculo contra lo que se creía cada día y se localiza el día
- * exacto.
+ * Es la única definición que se puede calcular hacia atrás. El juego publica su
+ * propio valor de plantilla en la clasificación, pero esa tabla va por jornada y
+ * se sobrescribe en cada pasada, así que del martes no queda nada. Comprobado
+ * contra los datos reales: el valor del juego coincide **al euro** con esta
+ * suma en los ocho equipos, así que no se pierde nada al calcularlo aquí y se
+ * gana poder reconstruir cualquier día.
+ *
+ * Devuelve también los equipos que ese día no se pueden valorar: si a la foto le
+ * falta un precio, o al equipo le falta la foto entera, la suma saldría corta y
+ * un patrimonio corto es peor que un hueco.
+ */
+async function teamValuesOn(
+  date: string,
+): Promise<{ values: Record<string, number>; unusable: Set<string> }> {
+  const rows = await db
+    .select({
+      teamId: fantasySquads.teamId,
+      value: sql<number>`sum(coalesce(${fantasyPrices.marketValue}, 0))`,
+      missing: sql<number>`sum(case when ${fantasyPrices.marketValue} is null then 1 else 0 end)`,
+    })
+    .from(fantasySquads)
+    .leftJoin(
+      fantasyPrices,
+      and(eq(fantasyPrices.playerId, fantasySquads.playerId), eq(fantasyPrices.date, date)),
+    )
+    .where(eq(fantasySquads.date, date))
+    .groupBy(fantasySquads.teamId);
+
+  const values: Record<string, number> = {};
+  const unusable = new Set<string>();
+  for (const r of rows) {
+    values[r.teamId] = Number(r.value ?? 0);
+    if (Number(r.missing ?? 0) > 0) unusable.add(r.teamId);
+  }
+  return { values, unusable };
+}
+
+/**
+ * Archiva el saldo y el patrimonio de cada participante, día a día.
+ *
+ * De aquí sale la gráfica de patrimonio de la tarjeta de mánager, y por eso hay
+ * una regla dura: **la caja y el valor de plantilla tienen que venir de la misma
+ * pasada.** El precio de un jugador se recalcula una vez al día y la plantilla
+ * solo se recorre en la pasada completa, mientras que la caja se reconstruye del
+ * feed de movimientos y cambia por la tarde. Mezclar las dos cosas es lo que
+ * hacía que un día apareciera con 319M —caja de después de vender, plantilla de
+ * antes— y el siguiente con 257M, una caída de 62M que nunca ocurrió.
+ *
+ * De ahí el guardián: si hoy no hay foto de plantilla, no se escribe nada. Es
+ * mejor un hueco en la serie que un punto inventado. Por el mismo motivo la
+ * pasada ligera ya no llama aquí.
  *
  * Guarda además el saldo **real** del equipo propio, que es el único que la API
  * deja leer y por tanto el único ancla contra el que verificar la desviación.
@@ -884,6 +937,20 @@ export async function snapshotBalances(leagueId: string): Promise<SyncOutcome> {
     return record({ kind: "balances", ok: true, rows: 0, detail: "sin mánagers" });
   }
 
+  const date = today();
+  const { values, unusable } = await teamValuesOn(date);
+  if (Object.keys(values).length === 0) {
+    // El libro mayor sigue dando el patrimonio con la última foto que haya, que
+    // para pintar la pantalla de hoy es lo correcto; para archivarlo como el
+    // patrimonio *de hoy*, no.
+    return record({
+      kind: "balances",
+      ok: true,
+      rows: 0,
+      detail: "sin foto de plantilla de hoy: no se archiva",
+    });
+  }
+
   // El saldo real solo llega por el listado de ligas, y solo el propio.
   const leagues = await fetchLeagues();
   const realCash =
@@ -891,18 +958,19 @@ export async function snapshotBalances(leagueId: string): Promise<SyncOutcome> {
       ? (leagues.leagues.find((l) => String(l.id) === String(leagueId))?.team?.money ?? null)
       : null;
 
-  const date = today();
-  const rows = ledger.managers.map((m) => ({
-    date,
-    teamId: m.teamId,
-    cash: m.cash,
-    teamValue: m.teamValue,
-    netWorth: m.netWorth,
-    spent: totalSpent(m),
-    earned: totalEarned(m),
-    operations: m.operations,
-    realCash: m.teamId === ledger.myTeamId ? realCash : null,
-  }));
+  const rows = ledger.managers
+    .filter((m) => values[m.teamId] != null && !unusable.has(m.teamId))
+    .map((m) => ({
+      date,
+      teamId: m.teamId,
+      cash: m.cash,
+      teamValue: m.teamValue,
+      netWorth: m.netWorth,
+      spent: totalSpent(m),
+      earned: totalEarned(m),
+      operations: m.operations,
+      realCash: m.teamId === ledger.myTeamId ? realCash : null,
+    }));
 
   await inChunks(rows, (chunk) =>
     db
@@ -932,6 +1000,126 @@ export async function snapshotBalances(leagueId: string): Promise<SyncOutcome> {
     ok: true,
     rows: rows.length,
     detail: drift == null ? undefined : `desviación propia ${drift}`,
+  });
+}
+
+/**
+ * Recalcula el patrimonio de todos los días pasados desde cero.
+ *
+ * Se puede porque las dos piezas que hacen falta están archivadas por día: la
+ * foto de plantilla y el precio de cada jugador. La caja se saca de reproducir
+ * el libro mayor **cortado al amanecer de ese día**, que es el estado con el que
+ * la pasada nocturna se encontró la plantilla: los movimientos del juego ocurren
+ * de tarde —el más temprano de toda la temporada, a las ocho— así que cortar a
+ * medianoche y cortar a las 03:15 dan el mismo número.
+ *
+ * Es la herramienta de reparación del cuaderno, no un paso del cron: se dispara
+ * a mano cuando se corrige una regla y hay que rehacer lo que se escribió con la
+ * anterior. Respeta dos cosas: no toca el día de hoy, que es de la pasada viva,
+ * y no toca `real_cash`, que solo se puede leer en su momento y no se recupera.
+ */
+export async function rebuildBalances(): Promise<SyncOutcome> {
+  const managers = await db.select().from(fantasyManagers);
+  if (managers.length === 0) {
+    return record({ kind: "balances", ok: true, rows: 0, detail: "sin mánagers" });
+  }
+
+  const [events, raises, dates] = await Promise.all([
+    db
+      .select({
+        eventKey: fantasyActivity.eventKey,
+        at: fantasyActivity.at,
+        activityTypeId: fantasyActivity.activityTypeId,
+        fromTeamId: fantasyActivity.fromTeamId,
+        toTeamId: fantasyActivity.toTeamId,
+        playerId: fantasyActivity.playerId,
+        amount: fantasyActivity.amount,
+      })
+      .from(fantasyActivity),
+    db.select().from(fantasyClauseRaises),
+    db.selectDistinct({ date: fantasySquads.date }).from(fantasySquads),
+  ]);
+
+  const seeds = managers.map((m) => ({
+    teamId: m.teamId,
+    managerName: m.managerName,
+    initialBudget: m.initialBudget,
+  }));
+  const clauseCosts = raises.map((r) => ({
+    teamId: r.teamId,
+    at: Math.floor(new Date(`${r.date}T12:00:00Z`).getTime() / 1000),
+    cost: r.cost,
+  }));
+
+  const pending = dates
+    .map((d) => d.date)
+    .filter((d) => d < today())
+    .sort();
+
+  const rows: {
+    date: string;
+    teamId: string;
+    cash: number;
+    teamValue: number;
+    netWorth: number;
+    spent: number;
+    earned: number;
+    operations: number;
+  }[] = [];
+  let skipped = 0;
+
+  for (const date of pending) {
+    const { values, unusable } = await teamValuesOn(date);
+    const cut = dayStartSeconds(date);
+    const result = replayLedger(
+      events.filter((e) => e.at < cut) as LedgerEvent[],
+      seeds,
+      values,
+      clauseCosts.filter((c) => c.at < cut),
+    );
+
+    for (const m of result.managers) {
+      // Un equipo sin foto ese día no tenía plantilla de cero: es que no se
+      // capturó. Se queda fuera y la línea de ese mánager empieza más tarde.
+      if (values[m.teamId] == null || unusable.has(m.teamId)) {
+        skipped += 1;
+        continue;
+      }
+      rows.push({
+        date,
+        teamId: m.teamId,
+        cash: m.cash,
+        teamValue: m.teamValue,
+        netWorth: m.netWorth,
+        spent: totalSpent(m),
+        earned: totalEarned(m),
+        operations: m.operations,
+      });
+    }
+  }
+
+  await inChunks(rows, (chunk) =>
+    db
+      .insert(fantasyBalances)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [fantasyBalances.date, fantasyBalances.teamId],
+        set: {
+          cash: sql`excluded.cash`,
+          teamValue: sql`excluded.team_value`,
+          netWorth: sql`excluded.net_worth`,
+          spent: sql`excluded.spent`,
+          earned: sql`excluded.earned`,
+          operations: sql`excluded.operations`,
+        },
+      }),
+  );
+
+  return record({
+    kind: "balances",
+    ok: true,
+    rows: rows.length,
+    detail: `${pending.length} días recalculados${skipped > 0 ? ` · ${skipped} equipos-día sin foto` : ""}`,
   });
 }
 
@@ -997,8 +1185,11 @@ export async function syncFantasyLight(): Promise<SyncOutcome[]> {
 
   await step("activity", () => syncActivity(leagueId));
   await step("market", () => syncMarket(leagueId));
-  // Deja constancia del saldo con los movimientos ya archivados.
-  await step("balances", () => snapshotBalances(leagueId));
+  // Aquí **no** se archiva el saldo del día. La pasada ligera no recorre las
+  // plantillas, así que escribiría la caja de esta tarde junto al valor de
+  // plantilla de esta madrugada, y esa mezcla es justo lo que inventaba saltos
+  // de decenas de millones en la gráfica de patrimonio. El día lo archiva la
+  // pasada completa, donde las dos cifras salen del mismo momento.
 
   return outcomes;
 }

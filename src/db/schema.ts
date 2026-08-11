@@ -466,16 +466,20 @@ export const fantasyMarket = sqliteTable(
 );
 
 /**
- * Foto diaria del saldo de cada participante.
+ * Foto diaria del saldo y del patrimonio de cada participante.
  *
  * El saldo se reconstruye reproduciendo el libro mayor entero, y eso está bien
  * mientras el libro mayor sea correcto. Si un día se descubre que un tipo de
  * evento estaba mal interpretado, sin esta tabla habría que recalcular la
  * temporada completa a ciegas y sin saber en qué momento se torció.
  *
- * Con ella se puede comparar el recálculo contra lo que se creía cada día,
- * localizar el día exacto en que empezó a desviarse y reconstruir desde ahí.
- * Es un cuaderno de bitácora, no una caché: nada la lee para pintar pantallas.
+ * De aquí sale además la gráfica de patrimonio de la tarjeta de mánager, y eso
+ * impone una regla dura sobre quién escribe: **`cash` y `team_value` tienen que
+ * venir de la misma pasada.** La caja cambia por la tarde y la plantilla solo se
+ * recorre en la pasada completa; una fila con la caja de después de vender y el
+ * valor de plantilla de antes dibuja una caída de decenas de millones que nunca
+ * ocurrió. Por eso solo escribe aquí la pasada completa, nunca la ligera, y
+ * `rebuildBalances` puede rehacer cualquier día pasado desde las fotos.
  */
 export const fantasyBalances = sqliteTable(
   "fantasy_balances",
@@ -495,6 +499,11 @@ export const fantasyBalances = sqliteTable(
      * Saldo **real** leído de la API. Solo se conoce el del equipo propio: el
      * de un rival responde 403. Es el único ancla contra el que verificar que
      * la reconstrucción no se ha desviado.
+     *
+     * Cuidado al restarlo de `cash`: solo miden el mismo instante en las filas
+     * que escribió una pasada viva. En una fila rehecha por `rebuildBalances`,
+     * `cash` es el saldo con el que amaneció el día y este de aquí es el que se
+     * leyó cuando se capturó, que puede ser de por la tarde.
      */
     realCash: integer("real_cash"),
     createdAt: integer("created_at").notNull().default(now),

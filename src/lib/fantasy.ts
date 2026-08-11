@@ -505,8 +505,10 @@ export function sliceByDays<T extends { date: string }>(
 ): T[] {
   if (days == null || series.length < 2) return series;
 
+  // «Siete días» son hoy y los seis anteriores, no hoy y los siete anteriores:
+  // pedir una ventana de siete y ver ocho puntos es el off-by-one clásico.
   const cut = new Date(`${today}T12:00:00Z`);
-  cut.setUTCDate(cut.getUTCDate() - days);
+  cut.setUTCDate(cut.getUTCDate() - (days - 1));
   const from = cut.toISOString().slice(0, 10);
 
   const inRange = series.filter((p) => p.date >= from);

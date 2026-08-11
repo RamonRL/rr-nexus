@@ -128,20 +128,50 @@ export const getFantasyLedger = cache(async function getFantasyLedger(): Promise
         })
         .from(fantasyActivity);
 
-      // El valor de plantilla sale de la clasificación más reciente que haya.
       const week = await db
         .select({ week: sql<number>`max(${fantasyStandings.week})` })
         .from(fantasyStandings);
       const latestWeek = week[0]?.week ?? null;
 
+      /**
+       * El valor de plantilla se calcula sumando la foto más reciente a precio
+       * de hoy, no se copia de la clasificación.
+       *
+       * Las dos cifras son la misma —comprobado al euro en los ocho equipos—,
+       * pero la de la clasificación va por jornada y se sobrescribe, así que no
+       * sirve para reconstruir un día pasado ni para cuadrar con la subida
+       * diaria, que ya se calcula de esta misma foto. Que patrimonio y subida
+       * salgan de la misma fuente es lo que evita que se contradigan.
+       *
+       * La clasificación queda de red: si a un equipo le falta la foto, mejor
+       * el número del juego que un cero.
+       */
+      const squadDate = await latestDate(fantasySquads);
       const teamValues: Record<string, number> = {};
+      const rises: Record<string, number> = {};
+      const squadSizes: Record<string, number> = {};
+      if (squadDate) {
+        const [squad, prices] = await Promise.all([
+          db.select().from(fantasySquads).where(eq(fantasySquads.date, squadDate)),
+          priceIndex(),
+        ]);
+        for (const s of squad) {
+          const price = prices.get(s.playerId);
+          teamValues[s.teamId] = (teamValues[s.teamId] ?? 0) + (price?.marketValue ?? 0);
+          rises[s.teamId] = (rises[s.teamId] ?? 0) + (price?.deltaDay ?? 0);
+          squadSizes[s.teamId] = (squadSizes[s.teamId] ?? 0) + 1;
+        }
+      }
+
       if (latestWeek != null) {
         const standings = await db
           .select()
           .from(fantasyStandings)
           .where(eq(fantasyStandings.week, latestWeek));
         for (const s of standings) {
-          if (s.teamValue != null) teamValues[s.teamId] = s.teamValue;
+          if (s.teamValue != null && teamValues[s.teamId] == null) {
+            teamValues[s.teamId] = s.teamValue;
+          }
         }
       }
 
@@ -167,22 +197,6 @@ export const getFantasyLedger = cache(async function getFantasyLedger(): Promise
         teamValues,
         clauseCosts,
       );
-
-      // La subida de hoy de cada plantilla: se suma la variación diaria de sus
-      // jugadores sobre la foto más reciente.
-      const squadDate = await latestDate(fantasySquads);
-      const rises: Record<string, number> = {};
-      const squadSizes: Record<string, number> = {};
-      if (squadDate) {
-        const [squad, prices] = await Promise.all([
-          db.select().from(fantasySquads).where(eq(fantasySquads.date, squadDate)),
-          priceIndex(),
-        ]);
-        for (const s of squad) {
-          rises[s.teamId] = (rises[s.teamId] ?? 0) + (prices.get(s.playerId)?.deltaDay ?? 0);
-          squadSizes[s.teamId] = (squadSizes[s.teamId] ?? 0) + 1;
-        }
-      }
 
       // Posición y puntos son de la clasificación del juego, no del libro
       // mayor: son lo único de la portada que no se reconstruye.

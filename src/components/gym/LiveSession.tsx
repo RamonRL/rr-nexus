@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   Check,
   ChevronLeft,
@@ -80,13 +81,28 @@ export function LiveSession({ catalog = [] }: { catalog?: PlannedExercise[] }) {
   }, [session]);
 
   if (!session) return null;
-  return (
+
+  /**
+   * La pantalla se cuelga de `<body>`, no de donde vive este componente.
+   *
+   * Es un overlay `fixed` a pantalla completa, y un `fixed` solo se ancla a la
+   * ventana mientras ningún ancestro tenga `transform`, `filter` o
+   * `backdrop-filter`. El envoltorio de la transición de página anima el
+   * `transform`, y con eso el overlay pasaba a medir lo que midiera ese div —en
+   * esta ruta, casi nada— dejando el cuerpo de la sesión colapsado a cero.
+   *
+   * El portal lo saca de ese árbol y lo deja inmune a lo que hagan los
+   * ancestros. La alternativa, prohibir transforms por encima, es una regla que
+   * nadie recuerda seis meses después.
+   */
+  return createPortal(
     <SessionScreen
       session={session}
       catalog={catalog}
       wakeStatus={wakeStatus}
       onLeave={() => router.push("/gimnasio")}
-    />
+    />,
+    document.body,
   );
 }
 

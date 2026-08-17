@@ -262,9 +262,21 @@
   }
 
   /* La entrada del contenido, en cada ruta. Es la mitad visible de la
-   * transición splash → página y también la del cambio de pestaña. */
+   * transición splash → página y también la del cambio de pestaña.
+   *
+   * **Sin fill-mode, y es deliberado.** Con `forwards` el navegador deja
+   * aplicado el último fotograma, y un `transform: none` animado se resuelve
+   * como matriz identidad — comprobado en el navegador:
+   * `matrix(1, 0, 0, 1, 0, 0)`. Una matriz identidad sigue contando como
+   * transform, así que el elemento se convierte en **bloque contenedor de todo
+   * `position: fixed` que tenga dentro**, para siempre. Eso rompió la pantalla
+   * de sesión del gimnasio: su overlay a pantalla completa se quedó anclado a
+   * este div, que en esa ruta mide casi nada.
+   *
+   * No se pierde nada al quitarlo: el último fotograma es idéntico al estado
+   * natural del elemento, así que al acabar la animación se queda donde debe. */
   .page-in {
-    animation: page-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+    animation: page-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   /* El velo sobre el contenido viejo mientras llega el nuevo.

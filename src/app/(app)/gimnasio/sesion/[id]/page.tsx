@@ -3,12 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { DeleteWorkout } from "@/components/gym/DeleteWorkout";
+import { WorkoutSets } from "@/components/gym/WorkoutSets";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
 import { StatusPill } from "@/components/patterns/StatusPill";
-import { getWorkout } from "@/db/gym-queries";
-import { formatDuration, formatMinutes, volumeByMuscle } from "@/lib/gym";
-import { cn } from "@/rr-design/components/cn";
+import { getExercises, getWorkout } from "@/db/gym-queries";
+import { formatMinutes, volumeByMuscle } from "@/lib/gym";
 
 export async function generateMetadata({
   params,
@@ -34,13 +34,16 @@ export default async function SesionDetallePage({
   const workout = await getWorkout(numericId);
   if (!workout) notFound();
 
-  // Las series se agrupan por ejercicio conservando el orden en que se hicieron.
-  const groups: { exercise: string; slug: string | null; sets: typeof workout.sets }[] = [];
-  for (const set of workout.sets) {
-    const last = groups.at(-1);
-    if (last && last.exercise === set.exercise) last.sets.push(set);
-    else groups.push({ exercise: set.exercise, slug: set.slug, sets: [set] });
-  }
+  // El catálogo solo hace falta para poder corregir, así que no se pide cuando
+  // la sesión sigue en curso y el editor no se va a enseñar.
+  const catalog =
+    workout.status === "en-curso"
+      ? []
+      : (await getExercises()).map((e) => ({
+          id: e.id,
+          name: e.name,
+          muscleGroup: e.muscleGroup,
+        }));
 
   const muscles = volumeByMuscle(workout.sets);
 
@@ -117,55 +120,23 @@ export default async function SesionDetallePage({
         </section>
       ) : null}
 
-      <section className="flex flex-col gap-4">
-        <Eyebrow>Ejercicios · {groups.length}</Eyebrow>
-        <div className="flex flex-col gap-3">
-          {groups.map((group) => (
-            <div
-              key={`${group.exercise}-${group.sets[0].setIndex}`}
-              className="overflow-hidden rounded-lg border border-border bg-surface"
-            >
-              <div className="flex items-center justify-between gap-3 border-b border-border bg-surface-2 px-4 py-2">
-                {group.slug ? (
-                  <Link
-                    href={`/gimnasio/ejercicios/${group.slug}`}
-                    className="truncate font-mono text-[0.62rem] uppercase tracking-[0.22em] text-foreground outline-none transition-colors duration-150 hover:text-accent focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    {group.exercise}
-                  </Link>
-                ) : (
-                  <span className="truncate font-mono text-[0.62rem] uppercase tracking-[0.22em] text-muted-foreground">
-                    {group.exercise}
-                  </span>
-                )}
-                <span className="shrink-0 font-mono text-[0.55rem] uppercase tracking-[0.16em] text-muted-foreground">
-                  {group.sets.filter((s) => s.kind !== "calentamiento").length} series
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5 p-3">
-                {group.sets.map((s) => (
-                  <span
-                    key={s.id}
-                    title={s.kind + (s.loadSeconds ? ` · ${formatDuration(s.loadSeconds)} bajo carga` : "")}
-                    className={cn(
-                      "tabular rounded border px-2.5 py-1.5 font-mono text-[0.65rem]",
-                      s.kind === "calentamiento"
-                        ? "border-dashed border-border text-muted-foreground/60"
-                        : "border-border bg-surface-2 text-foreground",
-                    )}
-                  >
-                    {s.reps ?? "—"} ×{" "}
-                    {s.isBodyweight && (s.weightKg ?? 0) === 0
-                      ? "corporal"
-                      : `${String(Number((s.weightKg ?? 0).toFixed(2))).replace(".", ",")} kg`}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <WorkoutSets
+        workoutId={workout.id}
+        sets={workout.sets.map((s) => ({
+          id: s.id,
+          exerciseId: s.exerciseId,
+          exercise: s.exercise,
+          kind: s.kind,
+          reps: s.reps,
+          weightKg: s.weightKg,
+          restSec: s.restSec,
+          loadSeconds: s.loadSeconds,
+          isBodyweight: s.isBodyweight,
+          slug: s.slug,
+        }))}
+        catalog={catalog}
+        editable={workout.status !== "en-curso"}
+      />
 
       {/* Borrar va al final y sin adornos: es para cuando registraste una sesión
           sin querer, no algo que se haga a menudo. */}

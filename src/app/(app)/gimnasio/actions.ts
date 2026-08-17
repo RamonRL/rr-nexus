@@ -186,6 +186,179 @@ export async function syncSessionAction(input: unknown): Promise<SyncResult> {
   }
 }
 
+/* ── Corrección a mano de una sesión ya cerrada ───────────────────────────── */
+
+const editSetSchema = z.object({
+  /** `null` en una serie que se añade desde el editor. */
+  id: z.number().int().positive().nullable(),
+  /** `null` solo se tolera en una serie que ya existía con el ejercicio archivado. */
+  exerciseId: z.number().int().positive().nullable(),
+  kind: z.enum(["calentamiento", "efectiva", "fallo", "dropset"]),
+  reps: z.number().int().min(0).max(1000).nullable(),
+  weightKg: z.number().min(0).max(1000).nullable(),
+});
+
+const editWorkoutSchema = z.object({
+  workoutId: z.number().int().positive(),
+  sets: z.array(editSetSchema).max(300),
+});
+
+export type EditResult = { ok: boolean; error?: string };
+
+/**
+ * Reescribe las series de una sesión terminada.
+ *
+ * Existe porque entrenar y registrar no siempre van al mismo ritmo: una tarde de
+ * iterar sobre la misma pantalla deja todas las series colgando del primer
+ * ejercicio, y esos datos alimentan récords, progresión y volumen por músculo.
+ * Sin poder corregirlos, la única salida sería borrar la sesión entera y perder
+ * también lo que sí estaba bien —los descansos, los tiempos bajo carga.
+ *
+ * De ahí la regla de la implementación: **se actualiza, no se recrea**. Borrar y
+ * reinsertar sería más corto, pero se llevaría por delante `rest_sec`,
+ * `load_seconds` y `completed_at`, que el editor ni enseña ni toca y que son
+ * justo lo que el registro sí capturó bien. Solo se escriben las filas que de
+ * verdad cambian.
+ *
+ * Una sesión **en curso** no se puede tocar: la manda entera el móvil desde su
+ * copia local en cada sincronización, así que cualquier corrección de aquí
+ * duraría hasta el siguiente latido.
+ */
+export async function updateWorkoutSetsAction(input: unknown): Promise<EditResult> {
+  if (!(await getCurrentUser())) return { ok: false, error: "Sin sesión." };
+
+  const parsed = editWorkoutSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+  const { workoutId, sets } = parsed.data;
+
+  try {
+    const [workout] = await db
+      .select({ id: workouts.id, name: workouts.name, status: workouts.status })
+      .from(workouts)
+      .where(eq(workouts.id, workoutId))
+      .limit(1);
+
+    if (!workout) return { ok: false, error: "Esa sesión ya no existe." };
+    if (workout.status === "en-curso") {
+      return {
+        ok: false,
+        error: "La sesión está en curso: termínala antes de corregirla.",
+      };
+    }
+
+    const current = await db
+      .select()
+      .from(workoutSets)
+      .where(eq(workoutSets.workoutId, workoutId));
+    const byId = new Map(current.map((s) => [s.id, s]));
+
+    // El nombre del ejercicio se resuelve aquí y no se copia del cliente: es un
+    // campo desnormalizado, y dejar que lo dicte el navegador sería aceptar que
+    // una serie diga "Press banca" apuntando a otra fila.
+    const wanted = [...new Set(sets.map((s) => s.exerciseId).filter((v) => v != null))];
+    const names = new Map<number, string>();
+    if (wanted.length > 0) {
+      const rows = await db
+        .select({ id: exercises.id, name: exercises.name })
+        .from(exercises)
+        .where(inArray(exercises.id, wanted));
+      for (const r of rows) names.set(r.id, r.name);
+      if (rows.length !== wanted.length) {
+        return { ok: false, error: "Alguno de los ejercicios ya no existe." };
+      }
+    }
+
+    for (const s of sets) {
+      if (s.exerciseId == null && (s.id == null || !byId.has(s.id))) {
+        return { ok: false, error: "Toda serie nueva necesita un ejercicio." };
+      }
+    }
+
+    // Lo que ya no viene en la lista se ha borrado en el editor.
+    const keep = new Set(sets.map((s) => s.id).filter((v) => v != null));
+    const gone = current.filter((s) => !keep.has(s.id)).map((s) => s.id);
+    if (gone.length > 0) {
+      await db.delete(workoutSets).where(inArray(workoutSets.id, gone));
+    }
+
+    for (const [i, s] of sets.entries()) {
+      const setIndex = i + 1;
+      const existing = s.id == null ? undefined : byId.get(s.id);
+      const exercise =
+        s.exerciseId != null ? (names.get(s.exerciseId) ?? "") : (existing?.exercise ?? "");
+
+      if (existing) {
+        const changed =
+          existing.exerciseId !== s.exerciseId ||
+          existing.exercise !== exercise ||
+          existing.kind !== s.kind ||
+          existing.reps !== s.reps ||
+          existing.weightKg !== s.weightKg ||
+          existing.setIndex !== setIndex;
+        if (!changed) continue;
+
+        await db
+          .update(workoutSets)
+          .set({
+            exerciseId: s.exerciseId,
+            exercise,
+            kind: s.kind,
+            reps: s.reps,
+            weightKg: s.weightKg,
+            setIndex,
+          })
+          .where(eq(workoutSets.id, existing.id));
+      } else {
+        await db.insert(workoutSets).values({
+          workoutId,
+          // Con prefijo para que se distinga de las que subió el móvil, y único
+          // para no chocar con el índice de idempotencia.
+          clientId: `manual-${workoutId}-${setIndex}-${Date.now()}`,
+          exerciseId: s.exerciseId,
+          exercise,
+          setIndex,
+          kind: s.kind,
+          reps: s.reps,
+          weightKg: s.weightKg,
+        });
+      }
+    }
+
+    // El feed del panel anunció esta sesión con las cifras de aquel día; si no
+    // se corrigen, el hub seguiría contando algo que ya no es verdad.
+    const finalSets = sets.map((s) => ({
+      kind: s.kind,
+      reps: s.reps,
+      weightKg: s.weightKg,
+    }));
+    const volume = sessionVolume(finalSets);
+    const working = workingSetCount(finalSets);
+    await db
+      .update(activityLog)
+      .set({
+        summary: [
+          `Sesión de ${workout.name.toLowerCase()}`,
+          `${working} series`,
+          volume > 0 ? `${Math.round(volume).toLocaleString("es-ES")} kg` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })
+      .where(
+        and(eq(activityLog.module, "/gimnasio"), eq(activityLog.refId, String(workoutId))),
+      );
+
+    revalidatePath(`/gimnasio/sesion/${workoutId}`);
+    revalidatePath("/gimnasio");
+    revalidatePath("/gimnasio/ejercicios/[slug]", "page");
+    revalidatePath("/");
+    return { ok: true };
+  } catch (err) {
+    console.error("[gimnasio] corregir sesión falló:", err);
+    return { ok: false, error: "No se han podido guardar los cambios." };
+  }
+}
+
 /* ── Rutinas ──────────────────────────────────────────────────────────────── */
 
 const routineSchema = z.object({

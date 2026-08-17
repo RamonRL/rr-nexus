@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LockOpen, ShieldAlert } from "lucide-react";
-import { ClauseCountdown, FantasyEmpty, Money, PlayerCell } from "@/components/fantasy/bits";
+import { ClauseCountdown, Delta, FantasyEmpty, Money, PlayerCell } from "@/components/fantasy/bits";
 import { ClauseRisk } from "@/components/fantasy/ClauseRisk";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
@@ -104,9 +104,10 @@ export default async function FantasyClausulasPage() {
 /**
  * La tabla de objetivos.
  *
- * La prima —lo que la cláusula pide de más sobre lo que el jugador vale— es la
- * columna que decide si un clausulazo es un robo o un despilfarro, así que va
- * antes que el resto de metadatos.
+ * El gap —lo que la cláusula pide de más sobre lo que el jugador vale— es la
+ * columna que decide si un clausulazo es un robo o un despilfarro, y las dos
+ * subidas dicen si ese gap se está cerrando solo: un jugador que sube un millón
+ * al día se come un sobreprecio de tres en tres días.
  */
 function ClauseTable({
   rows,
@@ -128,16 +129,22 @@ function ClauseTable({
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[44rem] border-collapse">
+        <table className="w-full min-w-[56rem] border-collapse">
           <thead>
             <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
               <th scope="col" className="px-4 py-2 text-left">Jugador</th>
               <th scope="col" className="px-3 py-2 text-left">Dueño</th>
               <th scope="col" className="px-3 py-2 text-right">Cláusula</th>
               <th scope="col" className="px-3 py-2 text-right">Vale</th>
-              <th scope="col" className="px-3 py-2 text-right" title="Lo que la cláusula pide de más">
-                Prima
+              <th
+                scope="col"
+                className="px-3 py-2 text-right"
+                title="Lo que la cláusula pide de más sobre el precio"
+              >
+                Gap
               </th>
+              <th scope="col" className="px-3 py-2 text-right">Hoy</th>
+              <th scope="col" className="px-3 py-2 text-right">7 días</th>
               <th scope="col" className="px-3 py-2 text-right">Se abre</th>
             </tr>
           </thead>
@@ -172,15 +179,23 @@ function ClauseTable({
                   <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
                     {r.marketValue ? fantasyEuros(r.marketValue) : "—"}
                   </td>
+                  {/* Aquí el gap se lee al revés que en "Tu riesgo": lo que
+                      allí es colchón, aquí es sobreprecio. */}
                   <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
                     {r.marketValue ? (
-                      <span className={r.premium > 0 ? "text-warning" : "text-success"}>
-                        {r.premium > 0 ? "+" : "−"}
-                        {fantasyEuros(Math.abs(r.premium))}
+                      <span className={r.gap > 0 ? "text-warning" : "text-success"}>
+                        {r.gap > 0 ? "+" : "−"}
+                        {fantasyEuros(Math.abs(r.gap))}
                       </span>
                     ) : (
                       <span className="text-muted-foreground/50">—</span>
                     )}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <Delta value={r.deltaDay} />
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <Delta value={r.deltaWeek} />
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <ClauseCountdown seconds={r.secondsToUnlock} />

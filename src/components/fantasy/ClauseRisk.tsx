@@ -1,5 +1,5 @@
 import { ShieldAlert } from "lucide-react";
-import { Money, PlayerCell } from "@/components/fantasy/bits";
+import { Delta, Money, PlayerCell } from "@/components/fantasy/bits";
 import type { RiskView } from "@/db/fantasy-queries";
 import { fantasyEuros, formatCountdown } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
@@ -12,8 +12,16 @@ import { cn } from "@/rr-design/components/cn";
  * de cada rival, y esa caja no la publica la app — está reconstruida del libro
  * mayor.
  *
- * Se ordena por número de amenazas y no por precio: lo que asusta no es tener
- * una cláusula barata, es que haya cuatro personas que puedan pagarla.
+ * Se ordena por reloj: primero los que ya están expuestos y después los demás
+ * por orden de apertura. La pregunta que resuelve la tabla es a cuál reforzarle
+ * la cláusula hoy, y eso lo decide el plazo, no el número de amenazas: un
+ * jugador con cuatro rivales capaces de pagarlo pero blindado seis días no
+ * exige nada esta tarde.
+ *
+ * El gap y las dos subidas están para decidir eso mismo. El gap es el colchón
+ * —lo que la cláusula pide de más sobre el precio— y las subidas dicen a qué
+ * velocidad se está comiendo: un colchón de dos millones con el jugador subiendo
+ * uno al día dura dos días.
  */
 export function ClauseRisk({ risk, now }: { risk: RiskView; now: number }) {
   if (risk.players.length === 0) {
@@ -53,12 +61,21 @@ export function ClauseRisk({ risk, now }: { risk: RiskView; now: number }) {
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[42rem] border-collapse">
+          <table className="w-full min-w-[58rem] border-collapse">
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
                 <th scope="col" className="px-4 py-2 text-left">Jugador</th>
                 <th scope="col" className="px-3 py-2 text-right">Cláusula</th>
                 <th scope="col" className="px-3 py-2 text-right">Vale</th>
+                <th
+                  scope="col"
+                  className="px-3 py-2 text-right"
+                  title="Lo que la cláusula pide de más sobre el precio: tu colchón"
+                >
+                  Gap
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">Hoy</th>
+                <th scope="col" className="px-3 py-2 text-right">7 días</th>
                 <th scope="col" className="px-3 py-2 text-right">Blindada</th>
                 <th scope="col" className="px-3 py-2 text-left">Quién puede pagarla</th>
               </tr>
@@ -93,6 +110,26 @@ export function ClauseRisk({ risk, now }: { risk: RiskView; now: number }) {
                     </td>
                     <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
                       {p.marketValue ? fantasyEuros(p.marketValue) : "—"}
+                    </td>
+                    {/* El gap es el colchón: cuánto tendría que subir el
+                        jugador para que su cláusula dejara de ser cara. Un gap
+                        que se estrecha mientras el precio sube es la señal de
+                        que toca reforzar. */}
+                    <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
+                      {p.marketValue ? (
+                        <span className={p.gap > 0 ? "text-success" : "text-danger"}>
+                          {p.gap > 0 ? "+" : "−"}
+                          {fantasyEuros(Math.abs(p.gap))}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground/50">—</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <Delta value={p.deltaDay} />
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <Delta value={p.deltaWeek} />
                     </td>
                     <td className="tabular px-3 py-2.5 text-right font-mono text-[0.62rem]">
                       {p.unlocked ? (

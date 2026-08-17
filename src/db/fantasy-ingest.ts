@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activityLog,
@@ -487,6 +487,112 @@ export async function syncPlayersAndPrices(): Promise<SyncOutcome[]> {
  * segundos y una función de Vercel se corta antes: en producción hay que pedirlo
  * por partes, y por eso el resultado dice siempre dónde se quedó.
  */
+/** Cuántos días del histórico se reescriben en cada pasada. */
+const HISTORY_DAYS = 6;
+
+/**
+ * Margen para las fotos de plantilla anteriores a `price_at_capture`.
+ *
+ * Medido sobre los datos reales: el precio cerrado del día va en torno a medio
+ * punto porcentual por detrás del que el juego servía a la hora de la captura.
+ * Un dos por ciento absorbe ese ruido de sobra y sigue dejando ver cualquier
+ * refuerzo de verdad, que sube la cláusula en pasos del orden del diez por
+ * ciento. Con el precio de la misma lectura este margen es cero.
+ */
+const LEGACY_PRICE_DRIFT = 0.02;
+
+/**
+ * Reescribe el precio de los últimos días con el histórico oficial del juego,
+ * para los jugadores que mueven dinero: los de alguna plantilla y los del
+ * mercado.
+ *
+ * Existe porque el precio que sirve el catálogo es el de **este instante**, y la
+ * captura nocturna a veces llega antes de que el juego cierre el día. Cuando eso
+ * pasa, la fila del día se queda con el valor de la víspera y la mentira se
+ * propaga: la subida diaria del equipo aparece como el acumulado de dos días, y
+ * la cláusula —que el juego sí había actualizado— parece un refuerzo pagado.
+ *
+ * El endpoint `player/{id}/market-value` no tiene ese problema: da la serie
+ * cerrada, un valor por día. No se usa para todo el catálogo porque es una
+ * petición por jugador; para los ciento y pico que importan cuesta unos segundos
+ * y deja la contabilidad apoyada en la fuente buena.
+ */
+export async function refreshTrackedPrices(): Promise<SyncOutcome> {
+  const [squadDate] = await db
+    .select({ date: sql<string | null>`max(${fantasySquads.date})` })
+    .from(fantasySquads);
+  const [marketDate] = await db
+    .select({ date: sql<string | null>`max(${fantasyMarket.date})` })
+    .from(fantasyMarket);
+
+  const ids = new Set<string>();
+  if (squadDate?.date) {
+    const rows = await db
+      .select({ playerId: fantasySquads.playerId })
+      .from(fantasySquads)
+      .where(eq(fantasySquads.date, squadDate.date));
+    for (const r of rows) ids.add(r.playerId);
+  }
+  if (marketDate?.date) {
+    const rows = await db
+      .select({ playerId: fantasyMarket.playerId })
+      .from(fantasyMarket)
+      .where(eq(fantasyMarket.date, marketDate.date));
+    for (const r of rows) ids.add(r.playerId);
+  }
+
+  if (ids.size === 0) {
+    return record({ kind: "prices", ok: true, rows: 0, detail: "sin jugadores que seguir" });
+  }
+
+  // Solo la cola de la serie: reescribir la temporada entera de cada jugador
+  // serían miles de filas por noche para corregir, como mucho, los últimos días.
+  const cut = new Date(`${today()}T12:00:00Z`);
+  cut.setUTCDate(cut.getUTCDate() - HISTORY_DAYS);
+  const from = cut.toISOString().slice(0, 10);
+
+  const list = [...ids];
+  let rows = 0;
+  let failed = 0;
+
+  for (let i = 0; i < list.length; i += 8) {
+    const results = await Promise.all(
+      list.slice(i, i + 8).map(async (playerId) => ({
+        playerId,
+        result: await fetchPriceHistory(playerId),
+      })),
+    );
+
+    const points = results.flatMap(({ playerId, result }) => {
+      if (!result.ok) {
+        failed += 1;
+        return [];
+      }
+      return result.history
+        .filter((p) => p.date >= from)
+        .map((p) => ({ playerId, date: p.date, marketValue: p.marketValue, bids: p.bids }));
+    });
+
+    await inChunks(points, (chunk) =>
+      db
+        .insert(fantasyPrices)
+        .values(chunk)
+        .onConflictDoUpdate({
+          target: [fantasyPrices.playerId, fantasyPrices.date],
+          set: { marketValue: sql`excluded.market_value` },
+        }),
+    );
+    rows += points.length;
+  }
+
+  return record({
+    kind: "prices",
+    ok: failed < list.length,
+    rows,
+    detail: `histórico de ${list.length} jugadores${failed ? ` · ${failed} sin serie` : ""}`,
+  });
+}
+
 export async function backfillPriceHistory({
   batchSize = 8,
   offset = 0,
@@ -604,6 +710,9 @@ export async function syncSquads(leagueId: string): Promise<SyncOutcome> {
         teamId: manager.teamId,
         buyoutClause: p.buyoutClause ?? null,
         buyoutClauseLockedUntil: epoch(p.buyoutClauseLockedEndTime),
+        // Viene en la misma respuesta que la cláusula: es el precio contra el
+        // que el juego la está calculando ahora mismo.
+        priceAtCapture: p.playerMaster?.marketValue ?? null,
       });
     }
   }
@@ -618,6 +727,7 @@ export async function syncSquads(leagueId: string): Promise<SyncOutcome> {
           teamId: sql`excluded.team_id`,
           buyoutClause: sql`excluded.buyout_clause`,
           buyoutClauseLockedUntil: sql`excluded.buyout_clause_locked_until`,
+          priceAtCapture: sql`excluded.price_at_capture`,
         },
       }),
   );
@@ -669,7 +779,12 @@ export async function syncClauseRaises(): Promise<SyncOutcome> {
         playerId: fantasySquads.playerId,
         teamId: fantasySquads.teamId,
         clause: fantasySquads.buyoutClause,
-        price: fantasyPrices.marketValue,
+        // El precio de la misma lectura manda; el cerrado del día es la red
+        // para las fotos archivadas antes de que se guardara aquel.
+        price: sql<
+          number | null
+        >`coalesce(${fantasySquads.priceAtCapture}, ${fantasyPrices.marketValue})`,
+        exact: sql<number>`case when ${fantasySquads.priceAtCapture} is null then 0 else 1 end`,
       })
       .from(fantasySquads)
       .leftJoin(
@@ -682,22 +797,40 @@ export async function syncClauseRaises(): Promise<SyncOutcome> {
       .where(eq(fantasySquads.date, date));
 
   const raises: (typeof fantasyClauseRaises.$inferInsert)[] = [];
-  let previous = new Map((await snapshot(dates[0])).map((r) => [r.playerId, r]));
+
+  // Las tres fotos se llevan a la vez porque la del día siguiente es la que
+  // confirma o desmiente el refuerzo. Ver la nota de `classifyClauseChange`.
+  const byDate = new Map<string, Map<string, Awaited<ReturnType<typeof snapshot>>[number]>>();
+  for (const date of dates) {
+    byDate.set(date, new Map((await snapshot(date)).map((r) => [r.playerId, r])));
+  }
 
   for (let i = 1; i < dates.length; i += 1) {
-    const current = await snapshot(dates[i]);
+    const previous = byDate.get(dates[i - 1])!;
+    const current = byDate.get(dates[i])!;
+    const following = i + 1 < dates.length ? byDate.get(dates[i + 1])! : null;
 
-    for (const row of current) {
+    for (const row of current.values()) {
       const before = previous.get(row.playerId);
       if (!before) continue;
       // Un cambio de dueño no es un refuerzo: la cláusula se recalcula sola.
       if (before.teamId !== row.teamId) continue;
       if (before.clause == null || row.clause == null || row.price == null) continue;
 
+      const after = following?.get(row.playerId);
+      // Si el jugador cambió de dueño después, esa foto ya no dice nada del
+      // suelo que tenía con el dueño anterior.
+      const next =
+        after && after.teamId === row.teamId && after.clause != null && after.price != null
+          ? { clause: after.clause, price: after.price }
+          : null;
+
       const change = classifyClauseChange({
         clauseBefore: before.clause,
         clauseAfter: row.clause,
         priceAfter: row.price,
+        next,
+        tolerance: Number(row.exact) === 1 ? 0 : row.price * LEGACY_PRICE_DRIFT,
       });
       if (change.cost <= 0) continue;
 
@@ -712,8 +845,6 @@ export async function syncClauseRaises(): Promise<SyncOutcome> {
         cost: change.cost,
       });
     }
-
-    previous = new Map(current.map((r) => [r.playerId, r]));
   }
 
   await inChunks(raises, (chunk) =>
@@ -731,11 +862,40 @@ export async function syncClauseRaises(): Promise<SyncOutcome> {
       }),
   );
 
+  /**
+   * Y se borra lo que ya no se deduce.
+   *
+   * Sin esto la tabla solo sabe crecer: un refuerzo apuntado con un precio malo
+   * seguiría cobrándose para siempre aunque el precio se corrigiera después. Es
+   * lo que convierte esta derivación en reparable — se vuelve a pasar y la
+   * contabilidad se cura sola.
+   */
+  const stored = await db
+    .select({ date: fantasyClauseRaises.date, playerId: fantasyClauseRaises.playerId })
+    .from(fantasyClauseRaises);
+  const derived = new Set(raises.map((r) => `${r.date}:${r.playerId}`));
+  const obsolete = stored.filter((s) => !derived.has(`${s.date}:${s.playerId}`));
+
+  await inChunks(obsolete, (chunk) =>
+    db.delete(fantasyClauseRaises).where(
+      or(
+        ...chunk.map((s) =>
+          and(
+            eq(fantasyClauseRaises.date, s.date),
+            eq(fantasyClauseRaises.playerId, s.playerId),
+          ),
+        ),
+      ),
+    ),
+  );
+
   return record({
     kind: "clauses",
     ok: true,
     rows: raises.length,
-    detail: `${dates.length} fotos comparadas`,
+    detail:
+      `${dates.length} fotos comparadas` +
+      (obsolete.length > 0 ? ` · ${obsolete.length} descartados` : ""),
   });
 }
 
@@ -1166,15 +1326,30 @@ export async function syncFantasyLight(): Promise<SyncOutcome[]> {
     }
   };
 
-  // Autorreparación: si el cron nocturno no llegó, hoy no hay precios y toda la
-  // sección se quedaría con los de ayer sin decirlo.
+  /**
+   * Autorreparación del precio del día.
+   *
+   * Dos motivos para volver a pedirlo. El evidente: si el cron nocturno no
+   * llegó, hoy no hay precios y la sección entera enseñaría los de ayer sin
+   * decirlo. El que costó descubrir: el juego no cierra el día a la misma hora
+   * todas las noches, así que la captura de las 03:15 a veces guarda el valor de
+   * la víspera. Refrescarlo cada dos horas mientras la app se usa hace que el
+   * último valor del día sea el bueno, que es del que salen la subida diaria y
+   * la comparación de las cláusulas.
+   */
   try {
     const date = today();
     const [existing] = await db
       .select({ n: sql<number>`count(*)` })
       .from(fantasyPrices)
       .where(eq(fantasyPrices.date, date));
-    if (!existing || existing.n === 0) {
+    const [last] = await db
+      .select({ at: fantasySync.syncedAt })
+      .from(fantasySync)
+      .where(eq(fantasySync.kind, "prices"));
+
+    const stale = !last || Math.floor(Date.now() / 1000) - last.at > 2 * 3600;
+    if (!existing || existing.n === 0 || stale) {
       outcomes.push(...(await syncPlayersAndPrices()));
     }
   } catch {
@@ -1227,9 +1402,12 @@ export async function syncFantasy(): Promise<SyncOutcome[]> {
     ["managers", () => syncManagers(leagueId)],
     ["activity", () => syncActivity(leagueId)],
     ["squads", () => syncSquads(leagueId)],
+    ["market", () => syncMarket(leagueId)],
+    // Antes de las cláusulas, y no después: la derivación mide contra el precio
+    // del día, y el del catálogo puede ir por detrás del que el juego ya aplica.
+    ["prices", () => refreshTrackedPrices()],
     // Depende de las plantillas y de los precios del mismo día: va después.
     ["clauses", () => syncClauseRaises()],
-    ["market", () => syncMarket(leagueId)],
     ["standings", () => syncStandings(leagueId)],
     // El último: reconstruye el libro mayor ya completo de hoy y lo archiva.
     ["balances", () => snapshotBalances(leagueId)],

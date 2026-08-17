@@ -434,6 +434,17 @@ export const fantasySquads = sqliteTable(
     buyoutClause: integer("buyout_clause"),
     /** Epoch en segundos en que la cláusula deja de estar blindada. */
     buyoutClauseLockedUntil: integer("buyout_clause_locked_until"),
+    /**
+     * El precio del jugador **en la misma lectura** que la cláusula.
+     *
+     * No es un duplicado de `fantasy_prices`: aquella tabla guarda el valor
+     * cerrado del día y esta el que el juego servía en el instante de la foto.
+     * Difieren en torno a un 0,5 %, y esa diferencia bastaba para que la
+     * cláusula pareciera medio millón por encima del precio y se contabilizara
+     * como un refuerzo pagado. Comparar dos números leídos a la vez es lo único
+     * que hace exacta la clasificación.
+     */
+    priceAtCapture: integer("price_at_capture"),
   },
   (t) => [
     uniqueIndex("fantasy_squads_date_player").on(t.date, t.playerId),

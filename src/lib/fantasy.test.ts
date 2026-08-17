@@ -329,15 +329,54 @@ describe("classifyClauseChange", () => {
   });
 
   it("un refuerzo a mano cuesta la mitad de lo que sube", () => {
-    // El ejemplo de Ramon: sube 4,5 M ⇒ pagó 2,25 M.
+    // El ejemplo de Ramon: sube 4,5 M ⇒ pagó 2,25 M. Al día siguiente la
+    // cláusula sigue asomando sobre el precio, que es lo que lo confirma.
     const c = classifyClauseChange({
       clauseBefore: 15_618_000,
       clauseAfter: 20_118_000,
       priceAfter: 8_669_000,
+      next: { clause: 20_118_000, price: 8_800_000 },
     });
     expect(c.rise).toBe(4_500_000);
     expect(c.manual).toBe(4_500_000);
     expect(c.cost).toBe(2_250_000);
+    expect(c.confirmed).toBe(true);
+  });
+
+  it("no cobra un refuerzo que la foto siguiente desmiente", () => {
+    // El caso real de Raphinha el 14 de agosto: la cláusula iba por delante del
+    // precio que teníamos guardado, y al día siguiente volvía a estar clavada
+    // al precio. No hubo suelo nuevo, había un precio sin capturar.
+    const c = classifyClauseChange({
+      clauseBefore: 79_483_184,
+      clauseAfter: 81_979_595,
+      priceAfter: 79_071_373,
+      next: { clause: 83_511_000, price: 83_511_000 },
+    });
+    expect(c.manual).toBe(2_496_411);
+    expect(c.confirmed).toBe(false);
+    expect(c.cost).toBe(0);
+  });
+
+  it("sin foto siguiente el refuerzo espera, no se cobra", () => {
+    const c = classifyClauseChange({
+      clauseBefore: 10_000_000,
+      clauseAfter: 14_000_000,
+      priceAfter: 9_000_000,
+    });
+    expect(c.manual).toBe(4_000_000);
+    expect(c.confirmed).toBe(false);
+    expect(c.cost).toBe(0);
+  });
+
+  it("lo que no cobra nada no necesita confirmación", () => {
+    const c = classifyClauseChange({
+      clauseBefore: 3_300_000,
+      clauseAfter: 3_363_000,
+      priceAfter: 3_363_000,
+    });
+    expect(c.confirmed).toBe(true);
+    expect(c.cost).toBe(0);
   });
 
   it("separa la parte automática de la reforzada cuando van juntas", () => {
@@ -347,6 +386,7 @@ describe("classifyClauseChange", () => {
       clauseBefore: 3_000_000,
       clauseAfter: 6_000_000,
       priceAfter: 4_000_000,
+      next: { clause: 6_000_000, price: 4_100_000 },
     });
     expect(c.rise).toBe(3_000_000);
     expect(c.automatic).toBe(1_000_000);
@@ -365,11 +405,38 @@ describe("classifyClauseChange", () => {
     expect(c.cost).toBe(0);
   });
 
+  it("un exceso por debajo del margen es ruido, no un refuerzo", () => {
+    // El desfase real entre el precio cerrado del día y el que el juego servía
+    // a la hora de la foto: medio por ciento. Sin margen, cada jugador de la
+    // liga aparecía reforzando su cláusula todos los días.
+    const c = classifyClauseChange({
+      clauseBefore: 79_071_373,
+      clauseAfter: 79_483_184,
+      priceAfter: 79_071_373,
+      tolerance: 79_071_373 * 0.02,
+      next: { clause: 83_511_000, price: 83_000_000 },
+    });
+    expect(c.manual).toBe(0);
+    expect(c.cost).toBe(0);
+  });
+
+  it("con el precio de la misma lectura no hay margen que valga", () => {
+    const c = classifyClauseChange({
+      clauseBefore: 10_000_000,
+      clauseAfter: 10_000_500,
+      priceAfter: 10_000_000,
+      next: { clause: 10_000_500, price: 10_000_000 },
+    });
+    expect(c.manual).toBe(500);
+    expect(c.cost).toBe(250);
+  });
+
   it("un importe impar se redondea al euro", () => {
     const c = classifyClauseChange({
       clauseBefore: 1_000_000,
       clauseAfter: 1_000_001,
       priceAfter: 0,
+      next: { clause: 1_000_001, price: 0 },
     });
     expect(c.manual).toBe(1);
     expect(c.cost).toBe(1);

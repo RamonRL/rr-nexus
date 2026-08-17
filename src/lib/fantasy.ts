@@ -440,6 +440,11 @@ export type ClauseChange = {
   manual: number;
   /** Lo que le costó al dueño: la mitad de la parte manual. */
   cost: number;
+  /**
+   * Si la foto del día siguiente respalda que ese refuerzo fue real.
+   * Mientras sea `false` no se cobra: ver la nota larga en la función.
+   */
+  confirmed: boolean;
 };
 
 /**
@@ -458,22 +463,63 @@ export type ClauseChange = {
  * El primer modelo que escribí suponía que la cláusula crecía proporcional al
  * precio, y era falso: detectaba refuerzos en los mismos jugadores todos los
  * días y habría cobrado millones que nadie pagó.
+ *
+ * ## Por qué hace falta mirar al día siguiente
+ *
+ * La comparación de arriba se cae si el precio que tenemos guardado va por
+ * detrás del que el juego ya está usando. Pasó dos veces: la foto de plantilla
+ * se tomó con la cláusula ya actualizada mientras la fila de precio era todavía
+ * la de la víspera, y aparecieron veinte "refuerzos" el mismo día, en cuatro
+ * equipos distintos, todos proporcionales al precio. Nadie había pagado nada.
+ *
+ * El discriminante está en la foto siguiente: **un refuerzo pagado deja un
+ * suelo por encima del mercado**, así que al día siguiente la cláusula sigue
+ * asomando sobre el precio. Si al día siguiente vuelve a estar clavada al
+ * precio, lo que vimos no era un suelo nuevo: era la cláusula persiguiendo un
+ * precio que no habíamos capturado.
+ *
+ * El sesgo es deliberado. Puede tragarse un refuerzo real al que el precio
+ * alcance en un solo día, pero no cobra nunca de más, y ese es el error que
+ * importa: restarle a alguien un dinero que no gastó descuadra la contabilidad
+ * entera de la liga.
  */
 export function classifyClauseChange({
   clauseBefore,
   clauseAfter,
   priceAfter,
+  next = null,
+  tolerance = 0,
 }: {
   clauseBefore: number;
   clauseAfter: number;
   /** Precio del jugador el día de la cláusula nueva. */
   priceAfter: number;
+  /**
+   * Margen por debajo del cual un exceso no cuenta como refuerzo.
+   *
+   * Vale cero cuando el precio se leyó en la misma respuesta que la cláusula,
+   * que es el caso bueno. Para los días archivados antes de guardar ese dato hay
+   * que comparar contra el valor **cerrado** del día, y ese va medio punto
+   * porcentual por detrás del que el juego usaba a esa hora: sin margen, cada
+   * jugador de la liga aparecía reforzando su cláusula en unos miles de euros
+   * todos los días.
+   */
+  tolerance?: number;
+  /**
+   * La foto siguiente del mismo jugador con el mismo dueño. `null` cuando
+   * todavía no existe: un refuerzo sin confirmar no se cobra, solo espera.
+   */
+  next?: { clause: number; price: number } | null;
 }): ClauseChange {
   const rise = clauseAfter - clauseBefore;
 
   // Techo de lo que la cláusula puede valer hoy sin intervención del dueño.
   const baseline = Math.max(priceAfter, clauseBefore);
-  const manual = Math.max(0, clauseAfter - baseline);
+  const excess = clauseAfter - baseline;
+  const manual = excess > tolerance ? excess : 0;
+
+  // Sin nada que cobrar no hay nada que confirmar.
+  const confirmed = manual === 0 ? true : next != null && next.clause > next.price;
 
   return {
     rise,
@@ -481,7 +527,8 @@ export function classifyClauseChange({
     // caído por debajo del suelo, y eso no mueve dinero en ningún sentido.
     automatic: rise - manual,
     manual,
-    cost: Math.round(manual / CLAUSE_PAYMENT_RATIO),
+    cost: confirmed ? Math.round(manual / CLAUSE_PAYMENT_RATIO) : 0,
+    confirmed,
   };
 }
 

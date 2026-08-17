@@ -506,8 +506,11 @@ export type ClauseRow = ClauseTarget & {
   positionId: number;
   ownerName: string;
   marketValue: number;
-  /** Cuánto se paga de más sobre lo que vale. */
-  premium: number;
+  /** Lo que la cláusula pide de más sobre lo que vale el jugador. */
+  gap: number;
+  /** Lo que ha subido hoy y en la última semana: dice si el gap se va a cerrar solo. */
+  deltaDay: number;
+  deltaWeek: number;
 };
 
 export type ClauseView = {
@@ -567,7 +570,8 @@ export async function getFantasyClauses(): Promise<ClauseView> {
       const rows: ClauseRow[] = targets.flatMap((t) => {
         const p = playerOf.get(t.playerId);
         if (!p) return [];
-        const marketValue = prices.get(t.playerId)?.marketValue ?? 0;
+        const price = prices.get(t.playerId);
+        const marketValue = price?.marketValue ?? 0;
         return [
           {
             ...t,
@@ -576,7 +580,9 @@ export async function getFantasyClauses(): Promise<ClauseView> {
             positionId: p.positionId,
             ownerName: nameOf.get(t.teamId) ?? "—",
             marketValue,
-            premium: marketValue ? t.buyoutClause - marketValue : 0,
+            gap: marketValue ? t.buyoutClause - marketValue : 0,
+            deltaDay: price?.deltaDay ?? 0,
+            deltaWeek: price?.deltaWeek ?? 0,
           },
         ];
       });
@@ -1202,8 +1208,11 @@ export type ExposedPlayer = {
   positionId: number;
   buyoutClause: number;
   marketValue: number;
-  /** Cuánto se lleva el rival de más sobre lo que pagaría en el mercado. */
-  premium: number;
+  /** Lo que la cláusula pide de más sobre lo que vale: el colchón que te protege. */
+  gap: number;
+  /** Subida de hoy y de la semana: si el precio corre, el colchón se encoge. */
+  deltaDay: number;
+  deltaWeek: number;
   lockedUntil: number | null;
   unlocked: boolean;
   /** Mánagers rivales con caja suficiente para pagar esa cláusula. */
@@ -1253,7 +1262,8 @@ export async function getFantasyRisk(): Promise<RiskView> {
         const p = playerOf.get(s.playerId);
         if (!p) return [];
         const clause = s.buyoutClause as number;
-        const marketValue = prices.get(s.playerId)?.marketValue ?? 0;
+        const price = prices.get(s.playerId);
+        const marketValue = price?.marketValue ?? 0;
         const locked = s.buyoutClauseLockedUntil != null && s.buyoutClauseLockedUntil > nowSec;
         return [
           {
@@ -1262,7 +1272,9 @@ export async function getFantasyRisk(): Promise<RiskView> {
             positionId: p.positionId,
             buyoutClause: clause,
             marketValue,
-            premium: marketValue ? clause - marketValue : 0,
+            gap: marketValue ? clause - marketValue : 0,
+            deltaDay: price?.deltaDay ?? 0,
+            deltaWeek: price?.deltaWeek ?? 0,
             lockedUntil: s.buyoutClauseLockedUntil,
             unlocked: !locked,
             threats: rivals.filter((r) => r.cash >= clause).map((r) => r.managerName),
@@ -1270,11 +1282,20 @@ export async function getFantasyRisk(): Promise<RiskView> {
         ];
       });
 
-      // Los que más peligro corren primero: primero por número de amenazas y
-      // luego por cláusula barata, que es lo que abarata el asalto.
+      /**
+       * Por reloj: primero los que ya están expuestos y después los demás por
+       * orden de apertura.
+       *
+       * Antes mandaba el número de amenazas, y era la ordenación equivocada para
+       * lo que se hace con esta tabla: decidir a cuál reforzarle la cláusula
+       * *hoy*. Lo que aprieta es el plazo — un jugador con cuatro rivales que
+       * puedan pagarlo pero blindado seis días no exige nada esta tarde. Entre
+       * los que empatan en plazo sí decide el peligro.
+       */
       rows.sort(
         (a, b) =>
           Number(b.unlocked) - Number(a.unlocked) ||
+          (a.lockedUntil ?? 0) - (b.lockedUntil ?? 0) ||
           b.threats.length - a.threats.length ||
           a.buyoutClause - b.buyoutClause,
       );

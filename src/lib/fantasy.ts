@@ -668,6 +668,12 @@ const UNLOCK_TIME = new Intl.DateTimeFormat("es-ES", {
   timeZone: MADRID,
   hour: "2-digit",
   minute: "2-digit",
+  // Con segundos, y no por precisión decorativa: el juego fija la ventana en el
+  // instante en que el jugador fue adquirido, así que los segundos son reales y
+  // distintos para cada tanda —18:30:02, 18:35:49— y son los que deciden si
+  // llegas a una cláusula o te la quitan por delante.
+  second: "2-digit",
+  hour12: false,
 });
 
 const UNLOCK_DAY = new Intl.DateTimeFormat("es-ES", {

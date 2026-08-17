@@ -782,31 +782,33 @@ describe("unlockMoment", () => {
     expect(unlockMoment(null, ahora)).toBe("abierta");
   });
 
-  it("nombra hoy con su hora local", () => {
-    const at = Math.floor(new Date("2026-08-17T16:30:00Z").getTime() / 1000);
-    expect(unlockMoment(at, ahora)).toBe("hoy 18:30");
+  it("nombra hoy con su hora local, segundos incluidos", () => {
+    // Los segundos no son adorno: el juego fija la ventana en el instante de la
+    // adquisición, así que cada tanda de jugadores abre en un segundo distinto.
+    const at = Math.floor(new Date("2026-08-17T16:30:02Z").getTime() / 1000);
+    expect(unlockMoment(at, ahora)).toBe("hoy 18:30:02");
   });
 
   it("nombra mañana", () => {
-    const at = Math.floor(new Date("2026-08-18T16:30:00Z").getTime() / 1000);
-    expect(unlockMoment(at, ahora)).toBe("mañana 18:30");
+    const at = Math.floor(new Date("2026-08-18T16:35:49Z").getTime() / 1000);
+    expect(unlockMoment(at, ahora)).toBe("mañana 18:35:49");
   });
 
   it("más allá de mañana fecha el día", () => {
-    const at = Math.floor(new Date("2026-08-20T16:30:00Z").getTime() / 1000);
+    const at = Math.floor(new Date("2026-08-20T16:30:02Z").getTime() / 1000);
     // El formato corto de es-ES abrevia el día de la semana y el mes.
-    expect(unlockMoment(at, ahora)).toBe("jue, 20 ago · 18:30");
+    expect(unlockMoment(at, ahora)).toBe("jue, 20 ago · 18:30:02");
   });
 
   it("la medianoche local de mañana no se cuenta como hoy", () => {
     // 22:10 UTC del 17 son las 00:10 del 18 en Madrid: el error clásico.
-    const at = Math.floor(new Date("2026-08-17T22:10:00Z").getTime() / 1000);
-    expect(unlockMoment(at, ahora)).toBe("mañana 00:10");
+    const at = Math.floor(new Date("2026-08-17T22:10:07Z").getTime() / 1000);
+    expect(unlockMoment(at, ahora)).toBe("mañana 00:10:07");
   });
 
   it("en invierno cambia el desplazamiento y la etiqueta no", () => {
     const enero = Math.floor(new Date("2026-01-17T10:00:00Z").getTime() / 1000);
-    const at = Math.floor(new Date("2026-01-17T17:30:00Z").getTime() / 1000);
-    expect(unlockMoment(at, enero)).toBe("hoy 18:30");
+    const at = Math.floor(new Date("2026-01-17T17:30:41Z").getTime() / 1000);
+    expect(unlockMoment(at, enero)).toBe("hoy 18:30:41");
   });
 });

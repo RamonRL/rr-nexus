@@ -6,6 +6,7 @@ import {
   fantasyActivity,
   fantasyBalances,
   fantasyClauseRaises,
+  fantasyFavorites,
   fantasyManagers,
   fantasyMarket,
   fantasyPlayers,
@@ -511,6 +512,8 @@ export type ClauseRow = ClauseTarget & {
   /** Lo que ha subido hoy y en la última semana: dice si el gap se va a cerrar solo. */
   deltaDay: number;
   deltaWeek: number;
+  /** Marcado a mano para tenerlo vigilado. */
+  favorite: boolean;
 };
 
 export type ClauseView = {
@@ -534,12 +537,14 @@ export async function getFantasyClauses(): Promise<ClauseView> {
       const date = await latestDate(fantasySquads);
       if (!date) return { date: null, rows: [], budget: null, myTeamId: null };
 
-      const [squad, managers, ledger, prices] = await Promise.all([
+      const [squad, managers, ledger, prices, favorites] = await Promise.all([
         db.select().from(fantasySquads).where(eq(fantasySquads.date, date)),
         db.select().from(fantasyManagers),
         getFantasyLedger(),
         priceIndex(),
+        db.select({ playerId: fantasyFavorites.playerId }).from(fantasyFavorites),
       ]);
+      const starred = new Set(favorites.map((f) => f.playerId));
 
       const myTeamId = managers.find((m) => m.isMe)?.teamId ?? null;
       const budget = myTeamId
@@ -583,6 +588,7 @@ export async function getFantasyClauses(): Promise<ClauseView> {
             gap: marketValue ? t.buyoutClause - marketValue : 0,
             deltaDay: price?.deltaDay ?? 0,
             deltaWeek: price?.deltaWeek ?? 0,
+            favorite: starred.has(t.playerId),
           },
         ];
       });

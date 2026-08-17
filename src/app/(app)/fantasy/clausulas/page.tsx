@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { LockOpen, ShieldAlert } from "lucide-react";
+import { LockOpen, ShieldAlert, Star } from "lucide-react";
 import { ClauseCountdown, Delta, FantasyEmpty, Money, PlayerCell } from "@/components/fantasy/bits";
+import { FavoriteStar } from "@/components/fantasy/FavoriteStar";
 import { ClauseRisk } from "@/components/fantasy/ClauseRisk";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { StatNumber } from "@/components/patterns/StatNumber";
 import { type ClauseRow, getFantasyClauses, getFantasyRisk } from "@/db/fantasy-queries";
 import { nowSeconds } from "@/lib/today";
-import { fantasyEuros } from "@/lib/fantasy";
+import { fantasyEuros, unlockMoment } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
 
 export const metadata: Metadata = {
@@ -31,6 +32,8 @@ export default async function FantasyClausulasPage() {
     );
   }
 
+  // Ya vienen ordenados por apertura, así que el filtro conserva ese orden.
+  const favorites = rows.filter((r) => r.favorite);
   const open = rows.filter((r) => r.unlocked);
   const locked = rows.filter((r) => !r.unlocked);
   const affordable = rows.filter((r) => r.affordable);
@@ -67,6 +70,18 @@ export default async function FantasyClausulasPage() {
         </div>
       </section>
 
+      {/* Los favoritos van antes que nada: si has marcado a alguien es porque
+          quieres verlo al abrir la pantalla, no después de dos pantallazos. */}
+      {favorites.length > 0 ? (
+        <section className="flex flex-col gap-4">
+          <div className="flex items-center gap-3">
+            <Star className="size-4 text-accent" fill="currentColor" />
+            <Eyebrow tone="accent">Tus favoritos · {favorites.length}</Eyebrow>
+          </div>
+          <ClauseTable rows={favorites} budget={budget} now={now} />
+        </section>
+      ) : null}
+
       <section className="flex flex-col gap-4">
         <div className="flex items-center gap-3">
           <ShieldAlert className="size-4 text-warning" />
@@ -81,7 +96,7 @@ export default async function FantasyClausulasPage() {
             <LockOpen className="size-4 text-success" />
             <Eyebrow>Se pueden pagar ya</Eyebrow>
           </div>
-          <ClauseTable rows={open} budget={budget} highlightOpen />
+          <ClauseTable rows={open} budget={budget} now={now} highlightOpen />
         </section>
       ) : null}
 
@@ -89,7 +104,7 @@ export default async function FantasyClausulasPage() {
         <Eyebrow>
           {open.length > 0 ? "Blindadas" : "Todas"} · por orden de apertura
         </Eyebrow>
-        <ClauseTable rows={locked} budget={budget} />
+        <ClauseTable rows={locked} budget={budget} now={now} />
         <p className="max-w-3xl font-editorial text-xs text-muted-foreground">
           El precio de la cláusula sube cuando su dueño la refuerza, y este módulo
           solo lo sabe el día que lo captura. Antes de pagar una, comprueba la cifra
@@ -112,10 +127,13 @@ export default async function FantasyClausulasPage() {
 function ClauseTable({
   rows,
   budget,
+  now,
   highlightOpen = false,
 }: {
   rows: ClauseRow[];
   budget: number | null;
+  /** Se recibe desde la página: leer el reloj dentro del render es impuro. */
+  now: number;
   highlightOpen?: boolean;
 }) {
   if (rows.length === 0) {
@@ -129,7 +147,7 @@ function ClauseTable({
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[56rem] border-collapse">
+        <table className="w-full min-w-[70rem] border-collapse">
           <thead>
             <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
               <th scope="col" className="px-4 py-2 text-left">Jugador</th>
@@ -145,7 +163,13 @@ function ClauseTable({
               </th>
               <th scope="col" className="px-3 py-2 text-right">Hoy</th>
               <th scope="col" className="px-3 py-2 text-right">7 días</th>
-              <th scope="col" className="px-3 py-2 text-right">Se abre</th>
+              <th scope="col" className="px-3 py-2 text-right">Falta</th>
+              <th scope="col" className="px-3 py-2 text-right" title="Día y hora exactos, para la alarma">
+                Se abre
+              </th>
+              <th scope="col" className="px-2 py-2 text-center">
+                <span className="sr-only">Favorito</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">
@@ -199,6 +223,14 @@ function ClauseTable({
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <ClauseCountdown seconds={r.secondsToUnlock} />
+                  </td>
+                  {/* El momento exacto en hora de Madrid: es lo que se copia a
+                      la alarma del móvil sin tener que sumar nada. */}
+                  <td className="tabular px-3 py-2.5 text-right font-mono text-[0.62rem] text-muted-foreground">
+                    {unlockMoment(r.lockedUntil, now)}
+                  </td>
+                  <td className="px-2 py-2.5 text-center">
+                    <FavoriteStar playerId={r.playerId} nickname={r.nickname} favorite={r.favorite} />
                   </td>
                 </tr>
               );

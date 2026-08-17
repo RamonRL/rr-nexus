@@ -662,6 +662,66 @@ export function fantasyEuros(value: number): string {
  * pregunta que se le hace a esta columna. La unidad menor se calla cuando es
  * cero, para no escribir "2 d 0 h".
  */
+const MADRID = "Europe/Madrid";
+
+const UNLOCK_TIME = new Intl.DateTimeFormat("es-ES", {
+  timeZone: MADRID,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const UNLOCK_DAY = new Intl.DateTimeFormat("es-ES", {
+  timeZone: MADRID,
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+
+const MADRID_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: MADRID,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** `YYYY-MM-DD` de un instante, en el reloj de Madrid. */
+function madridDate(at: Date): string {
+  const parts = MADRID_PARTS.formatToParts(at);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/**
+ * El día y la hora exactos en que se abre una cláusula.
+ *
+ * La cuenta atrás dice si corre prisa; esto dice a qué hora poner la alarma, y
+ * son dos preguntas distintas. "2 d 3 h" obliga a hacer la suma mentalmente —y a
+ * volver a hacerla cada vez que se mira la pantalla—, que es exactamente el
+ * trabajo que una app así debería quitarte.
+ *
+ * Hoy y mañana se nombran en vez de fecharse: son los dos casos en los que de
+ * verdad vas a actuar, y "mañana 18:30" se entiende sin mirar el calendario. El
+ * día siguiente se calcula sobre la fecha ya en hora de Madrid y no sumando
+ * 86.400 segundos, que en el domingo del cambio de hora se salta un día.
+ */
+export function unlockMoment(lockedUntil: number | null, nowSec: number): string {
+  if (lockedUntil == null || lockedUntil <= nowSec) return "abierta";
+
+  const when = new Date(lockedUntil * 1000);
+  const time = UNLOCK_TIME.format(when);
+
+  const todayIso = madridDate(new Date(nowSec * 1000));
+  const whenIso = madridDate(when);
+  if (whenIso === todayIso) return `hoy ${time}`;
+
+  const next = new Date(`${todayIso}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  if (whenIso === next.toISOString().slice(0, 10)) return `mañana ${time}`;
+
+  return `${UNLOCK_DAY.format(when)} · ${time}`;
+}
+
 export function formatCountdown(seconds: number): string {
   if (seconds <= 0) return "abierta";
 

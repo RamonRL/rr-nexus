@@ -603,6 +603,24 @@ export const fantasyStandings = sqliteTable(
  * decir la verdad en pantalla — "capturado hace 12 minutos" — en vez de dar a
  * entender que el dato es de este segundo.
  */
+/**
+ * Jugadores rivales marcados para no perderlos de vista.
+ *
+ * Es la única tabla del módulo que guarda una **intención** y no una captura:
+ * todo lo demás es lo que el juego dijo un día, esto es a quién quieres. Por eso
+ * no lleva fecha, no se recalcula y ninguna pasada la toca.
+ *
+ * La marca sobrevive a que el jugador cambie de dueño. Si acaba siendo tuyo deja
+ * de salir en favoritos y aparece en «Tu riesgo», que es donde importa entonces;
+ * y si lo sueltas, vuelve a la lista sin haber tenido que marcarlo otra vez.
+ *
+ * Sin columna de usuario: la app tiene un dueño y no va a tener dos.
+ */
+export const fantasyFavorites = sqliteTable("fantasy_favorites", {
+  playerId: text("player_id").primaryKey(),
+  createdAt: integer("created_at").notNull().default(now),
+});
+
 export const fantasySync = sqliteTable("fantasy_sync", {
   /** `activity`, `prices`, `squads`, `market`, `standings`, `players`. */
   kind: text("kind").primaryKey(),

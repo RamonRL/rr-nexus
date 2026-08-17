@@ -1,6 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { fantasyFavorites } from "@/db/schema";
 import { syncFantasy, syncFantasyLight } from "@/db/fantasy-ingest";
 import { secondsSinceLastSync } from "@/db/fantasy-ingest";
 import { getFantasyManagerProfile, type ManagerProfile } from "@/db/fantasy-queries";
@@ -89,4 +93,37 @@ export async function refreshFantasyAction(options?: {
         : `falló en ${failed.map((f) => f.kind).join(", ")}`,
     newEvents,
   };
+}
+
+/* ── Favoritos ────────────────────────────────────────────────────────────── */
+
+/**
+ * Marca o desmarca a un rival como favorito.
+ *
+ * Es la única escritura del módulo que no viene de una captura: guarda una
+ * intención tuya. De ahí que sea idempotente por jugador y que no revalide medio
+ * mundo — solo la pantalla de cláusulas, que es donde se ve.
+ */
+export async function toggleFavoriteAction(input: unknown): Promise<{ ok: boolean }> {
+  if (!(await getCurrentUser())) return { ok: false };
+
+  const parsed = z
+    .object({ playerId: z.string().min(1).max(32), favorite: z.boolean() })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false };
+
+  try {
+    const { playerId, favorite } = parsed.data;
+    if (favorite) {
+      await db.insert(fantasyFavorites).values({ playerId }).onConflictDoNothing();
+    } else {
+      await db.delete(fantasyFavorites).where(eq(fantasyFavorites.playerId, playerId));
+    }
+
+    revalidatePath("/fantasy/clausulas");
+    return { ok: true };
+  } catch (err) {
+    console.error("[fantasy] favorito falló:", err);
+    return { ok: false };
+  }
 }

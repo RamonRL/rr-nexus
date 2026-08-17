@@ -1,7 +1,7 @@
 import { ShieldAlert } from "lucide-react";
 import { Delta, Money, PlayerCell } from "@/components/fantasy/bits";
 import type { RiskView } from "@/db/fantasy-queries";
-import { fantasyEuros, formatCountdown } from "@/lib/fantasy";
+import { fantasyEuros, formatCountdown, unlockMoment } from "@/lib/fantasy";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -61,7 +61,7 @@ export function ClauseRisk({ risk, now }: { risk: RiskView; now: number }) {
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[58rem] border-collapse">
+          <table className="w-full min-w-[66rem] border-collapse">
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
                 <th scope="col" className="px-4 py-2 text-left">Jugador</th>
@@ -77,6 +77,9 @@ export function ClauseRisk({ risk, now }: { risk: RiskView; now: number }) {
                 <th scope="col" className="px-3 py-2 text-right">Hoy</th>
                 <th scope="col" className="px-3 py-2 text-right">7 días</th>
                 <th scope="col" className="px-3 py-2 text-right">Blindada</th>
+                <th scope="col" className="px-3 py-2 text-right" title="Día y hora exactos, para la alarma">
+                  Se abre
+                </th>
                 <th scope="col" className="px-3 py-2 text-left">Quién puede pagarla</th>
               </tr>
             </thead>
@@ -142,6 +145,11 @@ export function ClauseRisk({ risk, now }: { risk: RiskView; now: number }) {
                           {formatCountdown((p.lockedUntil ?? now) - now)}
                         </span>
                       )}
+                    </td>
+                    {/* El momento exacto, en hora de Madrid: es la hora a la
+                        que hay que tener la cláusula reforzada, no una resta. */}
+                    <td className="tabular px-3 py-2.5 text-right font-mono text-[0.62rem] text-muted-foreground">
+                      {unlockMoment(p.lockedUntil, now)}
                     </td>
                     <td className="px-3 py-2.5 font-editorial text-xs">
                       {p.threats.length === 0 ? (

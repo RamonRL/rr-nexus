@@ -150,7 +150,13 @@ function ClauseTable({
         <table className="w-full min-w-[70rem] border-collapse">
           <thead>
             <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
-              <th scope="col" className="px-4 py-2 text-left">Jugador</th>
+              {/* La estrella abre la fila: es la única columna con la que se
+                  interactúa, y buscarla al final de una tabla que se desplaza
+                  en horizontal era pedirle al pulgar que la persiguiera. */}
+              <th scope="col" className="w-10 py-2 pl-2 pr-0 text-center">
+                <span className="sr-only">Favorito</span>
+              </th>
+              <th scope="col" className="px-3 py-2 text-left">Jugador</th>
               <th scope="col" className="px-3 py-2 text-left">Dueño</th>
               <th scope="col" className="px-3 py-2 text-right">Cláusula</th>
               <th scope="col" className="px-3 py-2 text-right">Vale</th>
@@ -167,9 +173,6 @@ function ClauseTable({
               <th scope="col" className="px-3 py-2 text-right" title="Día y hora exactos, para la alarma">
                 Se abre
               </th>
-              <th scope="col" className="px-2 py-2 text-center">
-                <span className="sr-only">Favorito</span>
-              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">
@@ -185,13 +188,18 @@ function ClauseTable({
                     out && "opacity-45",
                   )}
                 >
-                  <td className="relative max-w-[15rem] px-4 py-2.5">
+                  {/* El raíl de "se puede pagar ya" viaja con la estrella: sigue
+                      siendo el borde izquierdo de la fila. */}
+                  <td className="relative w-10 py-2.5 pl-2 pr-0 text-center">
                     {highlightOpen ? (
                       <span
                         aria-hidden
                         className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-success"
                       />
                     ) : null}
+                    <FavoriteStar playerId={r.playerId} nickname={r.nickname} favorite={r.favorite} />
+                  </td>
+                  <td className="max-w-[15rem] px-3 py-2.5">
                     <PlayerCell playerId={r.playerId} nickname={r.nickname} positionId={r.positionId} />
                   </td>
                   <td className="px-3 py-2.5 font-editorial text-xs text-muted-foreground">
@@ -228,9 +236,6 @@ function ClauseTable({
                       la alarma del móvil sin tener que sumar nada. */}
                   <td className="tabular px-3 py-2.5 text-right font-mono text-[0.62rem] text-muted-foreground">
                     {unlockMoment(r.lockedUntil, now)}
-                  </td>
-                  <td className="px-2 py-2.5 text-center">
-                    <FavoriteStar playerId={r.playerId} nickname={r.nickname} favorite={r.favorite} />
                   </td>
                 </tr>
               );

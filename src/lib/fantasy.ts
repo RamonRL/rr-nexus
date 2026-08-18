@@ -306,6 +306,64 @@ export function maxBid(m: ManagerLedger, liquidationRate = 0.2): number {
  *
  * De ahí que faltar ocho millones obligue a vender diez.
  */
+export type ClauseSimulation = {
+  clause: number;
+  cashBefore: number;
+  cashAfter: number;
+  maxBidBefore: number;
+  maxBidAfter: number;
+  /** Lo que habría que vender **antes** de poder pagarla. 0 si ya llega. */
+  mustSell: number;
+  /** Si la puja máxima actual cubre la cláusula. */
+  affordable: boolean;
+  /** Valor de plantilla después: el jugador entra por su precio de mercado. */
+  squadValueAfter: number;
+};
+
+/**
+ * Qué pasa con tu dinero si pagas una cláusula.
+ *
+ * Las tres cifras que hacen falta para decidir ya existían por separado —caja,
+ * puja máxima, cuánto vender— y calcularlas de cabeza antes de cada golpe es
+ * justo el tipo de resta en la que uno se equivoca con prisa. Aquí salen juntas
+ * y del mismo sitio.
+ *
+ * El detalle que no es obvio: la puja máxima **no** baja lo mismo que la caja.
+ * Pagar 15 M quita 15 M de caja pero mete al jugador en la plantilla, y la
+ * plantilla presta el 20 % de su valor a la puja. Así que un clausulazo a precio
+ * de mercado deja la capacidad de pujar en 15 M − 20 % del precio del jugador,
+ * no en 15 M menos. Sin eso, la pantalla exageraría el daño.
+ */
+export function simulateClause({
+  cash,
+  squadValue,
+  clause,
+  playerValue,
+  liquidationRate = 0.2,
+}: {
+  cash: number;
+  squadValue: number;
+  clause: number;
+  /** Precio de mercado del jugador: es lo que suma a tu plantilla. */
+  playerValue: number;
+  liquidationRate?: number;
+}): ClauseSimulation {
+  const maxBidBefore = Math.round(cash + liquidationRate * squadValue);
+  const cashAfter = cash - clause;
+  const squadValueAfter = squadValue + playerValue;
+
+  return {
+    clause,
+    cashBefore: cash,
+    cashAfter,
+    maxBidBefore,
+    maxBidAfter: Math.round(cashAfter + liquidationRate * squadValueAfter),
+    mustSell: sellToBid(clause, maxBidBefore, liquidationRate),
+    affordable: clause <= maxBidBefore,
+    squadValueAfter,
+  };
+}
+
 export function sellToBid(
   target: number,
   currentMaxBid: number,
@@ -482,6 +540,12 @@ export type ClauseChange = {
  * alcance en un solo día, pero no cobra nunca de más, y ese es el error que
  * importa: restarle a alguien un dinero que no gastó descuadra la contabilidad
  * entera de la liga.
+ *
+ * Esa espera de un día **desaparece** cuando el precio viene de la misma lectura
+ * que la cláusula (`exactPrice`), que es el caso desde que la foto de plantilla
+ * guarda el suyo: entonces los dos números son del mismo instante, la diferencia
+ * es real y se cobra en el momento. Es lo que permite que los saldos estén al día
+ * al abrir la app y no mañana.
  */
 export function classifyClauseChange({
   clauseBefore,
@@ -489,6 +553,7 @@ export function classifyClauseChange({
   priceAfter,
   next = null,
   tolerance = 0,
+  exactPrice = false,
 }: {
   clauseBefore: number;
   clauseAfter: number;
@@ -510,6 +575,15 @@ export function classifyClauseChange({
    * todavía no existe: un refuerzo sin confirmar no se cobra, solo espera.
    */
   next?: { clause: number; price: number } | null;
+  /**
+   * Si `priceAfter` se leyó en la **misma respuesta** que la cláusula.
+   *
+   * Cuando lo es, no hay nada que confirmar: los dos números salen del mismo
+   * instante y del mismo sitio, así que su diferencia es real y se cobra en el
+   * momento. La confirmación al día siguiente existe solo para los días en que
+   * el precio venía de otra fuente y podía ir por detrás.
+   */
+  exactPrice?: boolean;
 }): ClauseChange {
   const rise = clauseAfter - clauseBefore;
 
@@ -518,8 +592,10 @@ export function classifyClauseChange({
   const excess = clauseAfter - baseline;
   const manual = excess > tolerance ? excess : 0;
 
-  // Sin nada que cobrar no hay nada que confirmar.
-  const confirmed = manual === 0 ? true : next != null && next.clause > next.price;
+  // Sin nada que cobrar no hay nada que confirmar; con el precio de la misma
+  // lectura, tampoco: la diferencia no puede venir de un precio rancio.
+  const confirmed =
+    manual === 0 || exactPrice ? true : next != null && next.clause > next.price;
 
   return {
     rise,

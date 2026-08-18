@@ -732,13 +732,42 @@ export async function syncSquads(leagueId: string): Promise<SyncOutcome> {
       }),
   );
 
+  /**
+   * Lo mismo con las plantillas: un jugador vendido al mercado desaparece de
+   * todas ellas, y si no se borra su fila del día sigue contando en el valor de
+   * plantilla y apareciendo como objetivo de cláusula de un dueño que ya no lo
+   * tiene. Solo se limpia si la captura de **todos** los equipos ha ido bien: si
+   * falló uno, sus jugadores faltarían del payload y se borrarían por error.
+   */
+  let removed = 0;
+  if (failed.length === 0) {
+    const live = new Set(squadRows.map((r) => r.playerId));
+    const stored = await db
+      .select({ playerId: fantasySquads.playerId })
+      .from(fantasySquads)
+      .where(eq(fantasySquads.date, date));
+    const gone = stored.filter((s) => !live.has(s.playerId)).map((s) => s.playerId);
+    removed = gone.length;
+
+    await inChunks(gone, (chunk) =>
+      db
+        .delete(fantasySquads)
+        .where(and(eq(fantasySquads.date, date), inArray(fantasySquads.playerId, chunk))),
+    );
+  }
+
   const rows = squadRows.length;
 
   return record({
     kind: "squads",
     ok: failed.length < managers.length,
     rows,
-    detail: failed.length ? `sin datos de: ${failed.join(", ")}` : undefined,
+    detail:
+      failed.length > 0
+        ? `sin datos de: ${failed.join(", ")}`
+        : removed > 0
+          ? `${removed} salieron de la liga`
+          : undefined,
   });
 }
 
@@ -830,6 +859,7 @@ export async function syncClauseRaises(): Promise<SyncOutcome> {
         clauseAfter: row.clause,
         priceAfter: row.price,
         next,
+        exactPrice: Number(row.exact) === 1,
         tolerance: Number(row.exact) === 1 ? 0 : row.price * LEGACY_PRICE_DRIFT,
       });
       if (change.cost <= 0) continue;
@@ -845,6 +875,92 @@ export async function syncClauseRaises(): Promise<SyncOutcome> {
         cost: change.cost,
       });
     }
+  }
+
+  /**
+   * Y los refuerzos que se llevó por delante un clausulazo.
+   *
+   * Caso real de la liga: la foto de ayer dice que la cláusula de un rival vale
+   * 10 M y esa misma tarde otro se lo lleva pagando 15 M. Han pasado **dos**
+   * cosas, no una: el dueño reforzó la cláusula hasta 15 M —pagando 2,5 M— y
+   * después le robaron al jugador. La comparación entre fotos no puede verlo,
+   * porque al día siguiente el jugador ya es de otro y la regla salta el cambio
+   * de dueño; el refuerzo se perdía y su dueño se quedaba con 2,5 M que no
+   * tenía.
+   *
+   * El importe del clausulazo **es** una lectura de la cláusula, y de las
+   * fiables: es dinero que se movió de verdad. Así que se compara contra la
+   * última cláusula conocida bajo ese dueño y contra el precio de ese día, y el
+   * exceso se le cobra a quien lo perdió, que es quien lo pagó.
+   *
+   * Si la foto del mismo día ya había visto la subida, esa vía ya la cobró y
+   * aquí no se toca: manda la primera clave `(fecha, jugador)` que llegue.
+   */
+  const alreadyRaised = new Set(raises.map((r) => `${r.date}:${r.playerId}`));
+  const robberies = await db
+    .select({
+      at: fantasyActivity.at,
+      playerId: fantasyActivity.playerId,
+      fromTeamId: fantasyActivity.fromTeamId,
+      amount: fantasyActivity.amount,
+    })
+    .from(fantasyActivity)
+    .where(eq(fantasyActivity.activityTypeId, ACTIVITY.CLAUSULA));
+
+  const priceRows = await db
+    .select({
+      playerId: fantasyPrices.playerId,
+      date: fantasyPrices.date,
+      marketValue: fantasyPrices.marketValue,
+    })
+    .from(fantasyPrices);
+  const priceOn = new Map(priceRows.map((p) => [`${p.date}:${p.playerId}`, p.marketValue]));
+
+  const descending = [...dates].reverse();
+
+  for (const ev of robberies) {
+    if (!ev.playerId || !ev.fromTeamId || !ev.amount) continue;
+
+    const date = today(new Date(ev.at * 1000));
+    if (alreadyRaised.has(`${date}:${ev.playerId}`)) continue;
+
+    // La última foto en la que el jugador todavía era del que lo perdió: ahí
+    // está la cláusula desde la que subió.
+    let clauseBefore: number | null = null;
+    for (const d of descending) {
+      if (d > date) continue;
+      const row = byDate.get(d)?.get(ev.playerId);
+      if (!row || row.teamId !== ev.fromTeamId) continue;
+      if (row.clause == null) continue;
+      clauseBefore = row.clause;
+      break;
+    }
+    if (clauseBefore == null) continue;
+
+    const price = priceOn.get(`${date}:${ev.playerId}`) ?? clauseBefore;
+    const change = classifyClauseChange({
+      clauseBefore,
+      clauseAfter: ev.amount,
+      priceAfter: price,
+      // El importe del clausulazo es dinero movido, no una foto que pueda ir
+      // rancia: no hay nada que esperar a confirmar mañana. El margen se queda
+      // porque el precio sí viene de otra lectura.
+      exactPrice: true,
+      tolerance: price * LEGACY_PRICE_DRIFT,
+    });
+    if (change.cost <= 0) continue;
+
+    raises.push({
+      date,
+      playerId: ev.playerId,
+      teamId: ev.fromTeamId,
+      clauseBefore,
+      clauseAfter: ev.amount,
+      priceAfter: price,
+      manualRise: change.manual,
+      cost: change.cost,
+    });
+    alreadyRaised.add(`${date}:${ev.playerId}`);
   }
 
   await inChunks(raises, (chunk) =>
@@ -943,7 +1059,32 @@ export async function syncMarket(leagueId: string): Promise<SyncOutcome> {
       }),
   );
 
-  return record({ kind: "market", ok: true, rows: marketRows.length });
+  /**
+   * Y se borra del día lo que ya no está en el mercado.
+   *
+   * Sin esto la tabla solo crecía: una subasta que cerró a las 18:30 seguía
+   * figurando hasta la medianoche, porque la captura sabe insertar y actualizar
+   * pero no retirar. Y un mercado que enseña pujas cerradas no es un mercado.
+   */
+  const live = new Set(marketRows.map((r) => r.playerId));
+  const stored = await db
+    .select({ playerId: fantasyMarket.playerId })
+    .from(fantasyMarket)
+    .where(eq(fantasyMarket.date, date));
+  const closed = stored.filter((s) => !live.has(s.playerId)).map((s) => s.playerId);
+
+  await inChunks(closed, (chunk) =>
+    db
+      .delete(fantasyMarket)
+      .where(and(eq(fantasyMarket.date, date), inArray(fantasyMarket.playerId, chunk))),
+  );
+
+  return record({
+    kind: "market",
+    ok: true,
+    rows: marketRows.length,
+    detail: closed.length > 0 ? `${closed.length} cerrados y retirados` : undefined,
+  });
 }
 
 /* ── Clasificación ───────────────────────────────────────────────────────── */
@@ -1360,11 +1501,20 @@ export async function syncFantasyLight(): Promise<SyncOutcome[]> {
 
   await step("activity", () => syncActivity(leagueId));
   await step("market", () => syncMarket(leagueId));
-  // Aquí **no** se archiva el saldo del día. La pasada ligera no recorre las
-  // plantillas, así que escribiría la caja de esta tarde junto al valor de
-  // plantilla de esta madrugada, y esa mezcla es justo lo que inventaba saltos
-  // de decenas de millones en la gráfica de patrimonio. El día lo archiva la
-  // pasada completa, donde las dos cifras salen del mismo momento.
+  // Las plantillas también, y esto es lo que cambia la pantalla: son ocho
+  // peticiones más, pero son las que hacen que un fichaje de las 18:30 aparezca
+  // en la plantilla de quien lo firmó, que un clausulazo mueva al jugador de
+  // dueño con su ventana de catorce días recién puesta, y que un vendido
+  // desaparezca de todas. Derivar eso del feed sería inventarlo: la ventana de
+  // blindaje solo la sabe el juego. Se captura, no se deduce.
+  await step("squads", () => syncSquads(leagueId));
+  // Y con la foto nueva delante, se recalculan las cláusulas. No cuesta ninguna
+  // petición —es puro recálculo sobre lo archivado— y es lo que mantiene los
+  // saldos al día sin esperar al cron.
+  await step("clauses", () => syncClauseRaises());
+  // El saldo del día se archiva aquí cuando la foto es de ahora mismo. La regla
+  // dura sigue en pie: caja y valor de plantilla, de la misma pasada.
+  await step("balances", () => snapshotBalances(leagueId));
 
   return outcomes;
 }

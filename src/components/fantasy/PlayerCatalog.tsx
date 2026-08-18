@@ -70,7 +70,9 @@ export function PlayerCatalog({ rows }: { rows: CatalogRow[] }) {
         case "ppm":
           return b.ppm - a.ppm;
         case "points":
-          return (b.lastSeasonPoints ?? 0) - (a.lastSeasonPoints ?? 0);
+          // Los de esta temporada; los de la pasada solo desempatan mientras la
+          // liga no haya jugado nada.
+          return b.points - a.points || (b.lastSeasonPoints ?? 0) - (a.lastSeasonPoints ?? 0);
       }
     });
   }, [rows, deferred, sort, positions, owner]);
@@ -135,15 +137,30 @@ export function PlayerCatalog({ rows }: { rows: CatalogRow[] }) {
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[42rem] border-collapse">
+          <table className="w-full min-w-[50rem] border-collapse">
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
                 <th scope="col" className="px-4 py-2 text-left">Jugador</th>
                 <th scope="col" className="px-3 py-2 text-right">Valor</th>
                 <th scope="col" className="px-3 py-2 text-right">Hoy</th>
                 <th scope="col" className="px-3 py-2 text-right">7 días</th>
-                <th scope="col" className="px-3 py-2 text-right">Pts</th>
-                <th scope="col" className="px-3 py-2 text-right">Pts/M</th>
+                <th scope="col" className="px-3 py-2 text-right" title="Puntos de esta temporada">
+                  Pts
+                </th>
+                <th
+                  scope="col"
+                  className="px-3 py-2 text-right"
+                  title="Puntos en las tres últimas jornadas"
+                >
+                  Forma
+                </th>
+                <th
+                  scope="col"
+                  className="px-3 py-2 text-right"
+                  title="Puntos de esta temporada por millón de valor"
+                >
+                  Pts/M
+                </th>
                 <th scope="col" className="px-3 py-2 text-left">Dueño</th>
               </tr>
             </thead>
@@ -177,8 +194,24 @@ export function PlayerCatalog({ rows }: { rows: CatalogRow[] }) {
                   <td className="px-3 py-2.5 text-right">
                     <Delta value={r.deltaWeek} />
                   </td>
-                  <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
-                    {r.lastSeasonPoints ?? "—"}
+                  {/* De esta temporada. Los de la pasada se quedan de reserva
+                      para las primeras jornadas, y en gris: no son lo que rinde
+                      ahora. */}
+                  <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
+                    {r.points > 0 ? (
+                      <span className="text-foreground">{r.points}</span>
+                    ) : (
+                      <span className="text-muted-foreground/50">
+                        {r.lastSeasonPoints != null ? `${r.lastSeasonPoints}·24` : "—"}
+                      </span>
+                    )}
+                  </td>
+                  <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
+                    {r.form > 0 ? (
+                      <span className="text-accent">{r.form}</span>
+                    ) : (
+                      <span className="text-muted-foreground/40">—</span>
+                    )}
                   </td>
                   <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
                     {r.ppm > 0 ? r.ppm.toFixed(1) : "—"}

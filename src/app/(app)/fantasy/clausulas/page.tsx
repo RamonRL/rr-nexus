@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { LockOpen, ShieldAlert, Star } from "lucide-react";
 import { ClauseCountdown, Delta, FantasyEmpty, Money, PlayerCell } from "@/components/fantasy/bits";
+import { ClauseWhatIf } from "@/components/fantasy/ClauseWhatIf";
 import { FavoriteStar } from "@/components/fantasy/FavoriteStar";
 import { ClauseRisk } from "@/components/fantasy/ClauseRisk";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export default async function FantasyClausulasPage() {
-  const [{ rows, budget, date }, risk] = await Promise.all([
+  const [{ rows, budget, squadValue, date }, risk] = await Promise.all([
     getFantasyClauses(),
     getFantasyRisk(),
   ]);
@@ -78,7 +79,7 @@ export default async function FantasyClausulasPage() {
             <Star className="size-4 text-accent" fill="currentColor" />
             <Eyebrow tone="accent">Tus favoritos · {favorites.length}</Eyebrow>
           </div>
-          <ClauseTable rows={favorites} budget={budget} now={now} />
+          <ClauseTable rows={favorites} budget={budget} squadValue={squadValue} now={now} />
         </section>
       ) : null}
 
@@ -96,7 +97,7 @@ export default async function FantasyClausulasPage() {
             <LockOpen className="size-4 text-success" />
             <Eyebrow>Se pueden pagar ya</Eyebrow>
           </div>
-          <ClauseTable rows={open} budget={budget} now={now} highlightOpen />
+          <ClauseTable rows={open} budget={budget} squadValue={squadValue} now={now} highlightOpen />
         </section>
       ) : null}
 
@@ -104,7 +105,7 @@ export default async function FantasyClausulasPage() {
         <Eyebrow>
           {open.length > 0 ? "Blindadas" : "Todas"} · por orden de apertura
         </Eyebrow>
-        <ClauseTable rows={locked} budget={budget} now={now} />
+        <ClauseTable rows={locked} budget={budget} squadValue={squadValue} now={now} />
         <p className="max-w-3xl font-editorial text-xs text-muted-foreground">
           El precio de la cláusula sube cuando su dueño la refuerza, y este módulo
           solo lo sabe el día que lo captura. Antes de pagar una, comprueba la cifra
@@ -127,11 +128,14 @@ export default async function FantasyClausulasPage() {
 function ClauseTable({
   rows,
   budget,
+  squadValue,
   now,
   highlightOpen = false,
 }: {
   rows: ClauseRow[];
   budget: number | null;
+  /** Para el simulador: la plantilla presta capacidad de puja. */
+  squadValue: number | null;
   /** Se recibe desde la página: leer el reloj dentro del render es impuro. */
   now: number;
   highlightOpen?: boolean;
@@ -147,7 +151,7 @@ function ClauseTable({
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[70rem] border-collapse">
+        <table className="w-full min-w-[74rem] border-collapse">
           <thead>
             <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
               {/* La estrella abre la fila: es la única columna con la que se
@@ -172,6 +176,9 @@ function ClauseTable({
               <th scope="col" className="px-3 py-2 text-right">Falta</th>
               <th scope="col" className="px-3 py-2 text-right" title="Día y hora exactos, para la alarma">
                 Se abre
+              </th>
+              <th scope="col" className="w-10 py-2 pl-0 pr-2 text-center">
+                <span className="sr-only">Simular</span>
               </th>
             </tr>
           </thead>
@@ -236,6 +243,16 @@ function ClauseTable({
                       la alarma del móvil sin tener que sumar nada. */}
                   <td className="tabular px-3 py-2.5 text-right font-mono text-[0.62rem] text-muted-foreground">
                     {unlockMoment(r.lockedUntil, now)}
+                  </td>
+                  <td className="w-10 py-2.5 pl-0 pr-2 text-center">
+                    <ClauseWhatIf
+                      nickname={r.nickname}
+                      ownerName={r.ownerName}
+                      clause={r.buyoutClause}
+                      playerValue={r.marketValue}
+                      cash={budget}
+                      squadValue={squadValue}
+                    />
                   </td>
                 </tr>
               );

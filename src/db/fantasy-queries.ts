@@ -53,6 +53,56 @@ async function latestDate(table: typeof fantasySquads | typeof fantasyMarket | t
   return rows[0]?.date ?? null;
 }
 
+/** `YYYY-MM-DD` de `days` días antes. Mediodía UTC: no lo cruza el cambio de hora. */
+function backDays(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Jornadas que cuentan como "forma reciente". */
+const FORM_WEEKS = 3;
+
+/**
+ * Puntos de esta temporada y forma reciente, por jugador.
+ *
+ * Hasta ahora la rentabilidad de las listas se calculaba con los puntos de la
+ * **temporada pasada**, que es el único total que trae el catálogo — y que falta
+ * para casi doscientos jugadores, entre ellos los más caros. Los de esta
+ * temporada sí están archivados por jornada desde el primer día; usarlos es la
+ * diferencia entre "cuánto valió el año pasado" y "cuánto está rindiendo ahora".
+ */
+async function seasonScoring(
+  playerIds: string[],
+): Promise<Map<string, { points: number; form: number }>> {
+  const out = new Map<string, { points: number; form: number }>();
+  if (playerIds.length === 0) return out;
+
+  const rows = await db
+    .select({
+      playerId: fantasyPoints.playerId,
+      week: fantasyPoints.week,
+      points: fantasyPoints.points,
+    })
+    .from(fantasyPoints)
+    .where(inArray(fantasyPoints.playerId, playerIds));
+  if (rows.length === 0) return out;
+
+  // La ventana de forma se mide contra la última jornada **de la liga**, no la
+  // de cada jugador: si uno se ha perdido las tres últimas, su forma es cero, y
+  // eso es información, no un hueco.
+  const latestWeek = rows.reduce((max, r) => Math.max(max, r.week), 0);
+  const from = latestWeek - FORM_WEEKS + 1;
+
+  for (const r of rows) {
+    const acc = out.get(r.playerId) ?? { points: 0, form: 0 };
+    acc.points += r.points;
+    if (r.week >= from) acc.form += r.points;
+    out.set(r.playerId, acc);
+  }
+  return out;
+}
+
 /* ── Estado de la captura ────────────────────────────────────────────────── */
 
 export type SyncRow = {
@@ -408,6 +458,17 @@ export type MarketRow = {
   deltaWeek: number;
   lastSeasonPoints: number | null;
   ppm: number;
+  /** Puntos de esta temporada y forma de las últimas tres jornadas. */
+  points: number;
+  form: number;
+  /**
+   * Pujas recibidas hoy: el único indicador de demanda que da el juego, y se
+   * borra al cerrar el mercado. Con `daysListed` dice si lleva días acumulando
+   * pretendientes, que es lo que anticipa un salto de precio.
+   */
+  bids: number | null;
+  bidsBefore: number | null;
+  daysListed: number;
   expiresAt: number | null;
   sellerName: string | null;
   /** 0 si ya alcanza; si no, lo que hay que vender para poder pujar. */
@@ -434,20 +495,50 @@ export async function getFantasyMarket(): Promise<MarketView> {
       const date = await latestDate(fantasyMarket);
       if (!date) return { date: null, rows: [], myMaxBid: null };
 
-      const entries = await db
+      const all = await db
         .select()
         .from(fantasyMarket)
         .where(eq(fantasyMarket.date, date));
+
+      /**
+       * Solo las subastas vivas.
+       *
+       * La captura ya retira lo que cierra, pero entre el cierre y la siguiente
+       * pasada hay un hueco, y un mercado que enseña una puja que ya no se puede
+       * hacer es peor que un mercado vacío.
+       */
+      const nowSec = Math.floor(Date.now() / 1000);
+      const entries = all.filter((e) => e.expiresAt == null || e.expiresAt > nowSec);
       if (entries.length === 0) return { date, rows: [], myMaxBid: null };
 
       const ids = entries.map((e) => e.playerId);
-      const [players, prices, owners, managers, ledger] = await Promise.all([
+      const [players, prices, owners, managers, ledger, demand, scoring] = await Promise.all([
         db.select().from(fantasyPlayers).where(inArray(fantasyPlayers.playerId, ids)),
         priceIndex(),
         db.select().from(fantasySquads).where(eq(fantasySquads.date, date)),
         db.select().from(fantasyManagers),
         getFantasyLedger(),
+        // Los días que lleva en el mercado y las pujas de la víspera.
+        db
+          .select({
+            playerId: fantasyMarket.playerId,
+            date: fantasyMarket.date,
+            bids: fantasyMarket.bids,
+          })
+          .from(fantasyMarket)
+          .where(and(gte(fantasyMarket.date, backDays(date, 7)), inArray(fantasyMarket.playerId, ids))),
+        seasonScoring(ids),
       ]);
+
+      const listedDays = new Map<string, string[]>();
+      const bidsByKey = new Map<string, number | null>();
+      for (const d of demand) {
+        const list = listedDays.get(d.playerId) ?? [];
+        list.push(d.date);
+        listedDays.set(d.playerId, list);
+        bidsByKey.set(`${d.date}:${d.playerId}`, d.bids);
+      }
+      const yesterday = backDays(date, 1);
 
       // Mi puja máxima decide la columna 'Pujable'. Sale del libro mayor, no de
       // la API: el saldo se reconstruye y la plantilla viene de la clasificación.
@@ -480,7 +571,18 @@ export async function getFantasyMarket(): Promise<MarketView> {
             deltaPrevDay: price?.deltaPrevDay ?? 0,
             deltaWeek: price?.deltaWeek ?? 0,
             lastSeasonPoints: p.lastSeasonPoints,
-            ppm: pointsPerMillion(p.lastSeasonPoints ?? 0, marketValue),
+            // La rentabilidad se mide con los puntos de **esta** temporada; los
+            // de la pasada solo entran mientras no haya jugado ninguna jornada,
+            // y para casi doscientos jugadores no existen.
+            ppm: pointsPerMillion(
+              scoring.get(e.playerId)?.points || (p.lastSeasonPoints ?? 0),
+              marketValue,
+            ),
+            points: scoring.get(e.playerId)?.points ?? 0,
+            form: scoring.get(e.playerId)?.form ?? 0,
+            bids: e.bids,
+            bidsBefore: bidsByKey.get(`${yesterday}:${e.playerId}`) ?? null,
+            daysListed: new Set(listedDays.get(e.playerId) ?? []).size,
             expiresAt: e.expiresAt,
             sellerName: ownerTeam ? (nameOf.get(ownerTeam) ?? null) : null,
             // Se mide contra el valor de mercado y no contra lo que pidieron al
@@ -521,6 +623,8 @@ export type ClauseView = {
   rows: ClauseRow[];
   /** Mi caja, para saber a quién puedo permitirme. */
   budget: number | null;
+  /** Y el valor de mi plantilla, que es lo que presta capacidad de puja. */
+  squadValue: number | null;
   myTeamId: string | null;
 };
 
@@ -535,7 +639,9 @@ export async function getFantasyClauses(): Promise<ClauseView> {
     "clauses",
     async () => {
       const date = await latestDate(fantasySquads);
-      if (!date) return { date: null, rows: [], budget: null, myTeamId: null };
+      if (!date) {
+        return { date: null, rows: [], budget: null, squadValue: null, myTeamId: null };
+      }
 
       const [squad, managers, ledger, prices, favorites] = await Promise.all([
         db.select().from(fantasySquads).where(eq(fantasySquads.date, date)),
@@ -547,9 +653,11 @@ export async function getFantasyClauses(): Promise<ClauseView> {
       const starred = new Set(favorites.map((f) => f.playerId));
 
       const myTeamId = managers.find((m) => m.isMe)?.teamId ?? null;
-      const budget = myTeamId
-        ? (ledger.managers.find((m) => m.teamId === myTeamId)?.cash ?? null)
-        : null;
+      const mine = myTeamId
+        ? ledger.managers.find((m) => m.teamId === myTeamId)
+        : undefined;
+      const budget = mine?.cash ?? null;
+      const squadValue = mine?.teamValue ?? null;
 
       const targets = clauseTargets(
         squad.map((s) => ({
@@ -593,9 +701,9 @@ export async function getFantasyClauses(): Promise<ClauseView> {
         ];
       });
 
-      return { date, rows, budget, myTeamId };
+      return { date, rows, budget, squadValue, myTeamId };
     },
-    { date: null, rows: [], budget: null, myTeamId: null },
+    { date: null, rows: [], budget: null, squadValue: null, myTeamId: null },
   );
 }
 
@@ -690,6 +798,9 @@ export async function getFantasySquads(): Promise<{ date: string | null; squads:
 export type CatalogRow = SquadPlayerRow & {
   ownerName: string | null;
   ppm: number;
+  /** De esta temporada: total y las tres últimas jornadas. */
+  points: number;
+  form: number;
   onSale: boolean;
 };
 
@@ -704,6 +815,8 @@ export async function getFantasyCatalog(): Promise<CatalogRow[]> {
         db.select().from(fantasyManagers),
       ]);
       if (players.length === 0) return [];
+
+      const scoring = await seasonScoring(players.map((p) => p.playerId));
 
       const squadDate = await latestDate(fantasySquads);
       const marketDate = await latestDate(fantasyMarket);
@@ -738,7 +851,12 @@ export async function getFantasyCatalog(): Promise<CatalogRow[]> {
             lockedUntil: owned?.buyoutClauseLockedUntil ?? null,
             lastSeasonPoints: p.lastSeasonPoints,
             ownerName: owned ? (nameOf.get(owned.teamId) ?? null) : null,
-            ppm: pointsPerMillion(p.lastSeasonPoints ?? 0, marketValue),
+            ppm: pointsPerMillion(
+              scoring.get(p.playerId)?.points || (p.lastSeasonPoints ?? 0),
+              marketValue,
+            ),
+            points: scoring.get(p.playerId)?.points ?? 0,
+            form: scoring.get(p.playerId)?.form ?? 0,
             onSale: forSale.has(p.playerId),
           };
         })

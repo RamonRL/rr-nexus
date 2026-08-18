@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Clock } from "lucide-react";
+import { ArrowUpRight, Clock } from "lucide-react";
 import { Biddable, Delta, Money, PlayerCell, TrendArrow } from "@/components/fantasy/bits";
 import type { MarketRow } from "@/db/fantasy-queries";
 import { formatCountdown, priceTrend } from "@/lib/fantasy";
@@ -114,7 +114,7 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[56rem] border-collapse">
+          <table className="w-full min-w-[68rem] border-collapse">
             <thead>
               <tr className="border-b border-border bg-surface-2 font-mono text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground">
                 <th scope="col" className="px-4 py-2 text-left">Jugador</th>
@@ -129,7 +129,21 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
                   Tendencia
                 </th>
                 <th scope="col" className="px-3 py-2 text-right">7 días</th>
-                <th scope="col" className="px-3 py-2 text-right" title="Puntos de la temporada pasada por millón">
+                <th
+                  scope="col"
+                  className="px-3 py-2 text-center"
+                  title="Quién más va a por él. Se borra al cerrar el mercado, así que solo se ve hoy"
+                >
+                  Pujas
+                </th>
+                <th scope="col" className="px-3 py-2 text-right" title="Puntos de esta temporada">
+                  Pts
+                </th>
+                <th
+                  scope="col"
+                  className="px-3 py-2 text-right"
+                  title="Puntos de esta temporada por millón de valor"
+                >
                   Pts/M
                 </th>
                 <th scope="col" className="px-3 py-2 text-left">Vende</th>
@@ -164,6 +178,28 @@ export function MarketBoard({ rows, nowSec }: { rows: MarketRow[]; nowSec: numbe
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <Delta value={r.deltaWeek} />
+                    </td>
+                    {/* La demanda es el único dato del mercado que no se puede
+                        recuperar después: si nadie la mira hoy, se pierde. */}
+                    <td className="px-3 py-2.5 text-center">
+                      <Demand bids={r.bids} before={r.bidsBefore} days={r.daysListed} />
+                    </td>
+                    {/* Los de esta temporada, y en gris los de la pasada mientras
+                        no haya jugado: la primera semana de liga no hay nada que
+                        enseñar y el dato viejo sigue diciendo algo. */}
+                    <td className="tabular px-3 py-2.5 text-right font-mono text-xs">
+                      {r.points > 0 ? (
+                        <span className="text-foreground">
+                          {r.points}
+                          {r.form > 0 ? (
+                            <span className="ml-1 text-[0.6rem] text-accent">+{r.form}</span>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground/50">
+                          {r.lastSeasonPoints != null ? `${r.lastSeasonPoints}·24` : "—"}
+                        </span>
+                      )}
                     </td>
                     <td className="tabular px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
                       {r.ppm > 0 ? r.ppm.toFixed(1) : "—"}
@@ -222,5 +258,53 @@ function Chip({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * La demanda de un jugador del mercado.
+ *
+ * Tres cifras en una celda porque las tres se leen juntas: cuántos van a por él
+ * hoy, si son más que ayer y cuántos días lleva expuesto. Un jugador con cuatro
+ * pujas el tercer día seguido es el que va a pegar el salto de precio; uno con
+ * cuatro pujas el primer día puede ser una casualidad.
+ *
+ * El acento se enciende solo cuando hay competencia de verdad: sin pujas, la
+ * celda tiene que desaparecer de la vista.
+ */
+function Demand({
+  bids,
+  before,
+  days,
+}: {
+  bids: number | null;
+  before: number | null;
+  days: number;
+}) {
+  if (bids == null || bids === 0) {
+    return <span className="font-mono text-[0.6rem] text-muted-foreground/40">—</span>;
+  }
+
+  const growing = before != null && bids > before;
+
+  return (
+    <span className="inline-flex items-baseline gap-1">
+      <span
+        className={cn(
+          "tabular font-display text-base leading-none",
+          growing ? "text-accent" : "text-foreground",
+        )}
+      >
+        {bids}
+      </span>
+      {growing ? (
+        <ArrowUpRight className="size-3 shrink-0 self-center text-accent" strokeWidth={2.5} />
+      ) : null}
+      {days > 1 ? (
+        <span className="font-mono text-[0.5rem] uppercase tracking-[0.12em] text-muted-foreground">
+          {days} d
+        </span>
+      ) : null}
+    </span>
   );
 }

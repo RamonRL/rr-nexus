@@ -17,10 +17,11 @@ export default async function FantasyMercadoPage() {
 
   if (rows.length === 0) {
     return (
-      <FantasyEmpty title="Mercado vacío">
-        Todavía no se ha capturado ningún mercado. Se renueva cada día y queda
-        archivado, así que con el tiempo esta pantalla podrá comparar lo que se pide
-        hoy con lo que se pedía la semana pasada.
+      <FantasyEmpty title="Mercado cerrado">
+        No hay ninguna subasta abierta ahora mismo. Las que cierran se retiran de
+        aquí en cuanto vence su hora —enseñar una puja que ya no se puede hacer es
+        peor que no enseñar nada—, y el mercado nuevo aparece en la siguiente
+        captura.
       </FantasyEmpty>
     );
   }

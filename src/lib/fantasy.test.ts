@@ -16,6 +16,7 @@ import {
   relativeDayLabel,
   replayLedger,
   sellToBid,
+  simulateClause,
   sliceByDays,
   totalEarned,
   totalSpent,
@@ -810,5 +811,94 @@ describe("unlockMoment", () => {
     const enero = Math.floor(new Date("2026-01-17T10:00:00Z").getTime() / 1000);
     const at = Math.floor(new Date("2026-01-17T17:30:41Z").getTime() / 1000);
     expect(unlockMoment(at, enero)).toBe("hoy 18:30:41");
+  });
+});
+
+describe("classifyClauseChange · precio de la misma lectura", () => {
+  it("cobra en el momento, sin esperar a la foto de mañana", () => {
+    // Es lo que permite que el saldo esté al día al abrir la app: con el precio
+    // leído junto a la cláusula, la diferencia no puede venir de un dato rancio.
+    const c = classifyClauseChange({
+      clauseBefore: 10_000_000,
+      clauseAfter: 14_000_000,
+      priceAfter: 9_000_000,
+      exactPrice: true,
+    });
+    expect(c.manual).toBe(4_000_000);
+    expect(c.confirmed).toBe(true);
+    expect(c.cost).toBe(2_000_000);
+  });
+});
+
+describe("classifyClauseChange · refuerzo que se lleva un clausulazo", () => {
+  // El caso de Ramon: la foto decía 10 M y esa tarde se lo llevaron por 15 M.
+  // El importe pagado es la cláusula real en el momento del robo.
+  const price = 10_200_000;
+
+  it("cobra al dueño anterior lo que subió antes de perderlo", () => {
+    const c = classifyClauseChange({
+      clauseBefore: 10_000_000,
+      clauseAfter: 15_000_000,
+      priceAfter: price,
+      exactPrice: true,
+      tolerance: price * 0.02,
+    });
+    expect(c.manual).toBe(4_800_000);
+    expect(c.cost).toBe(2_400_000);
+  });
+
+  it("no cobra nada si la cláusula solo había seguido al precio", () => {
+    // Mismo robo por 15 M, pero el jugador se había puesto a valer 15 M: la
+    // cláusula llegó ahí sola y su dueño no pagó un euro.
+    const c = classifyClauseChange({
+      clauseBefore: 10_000_000,
+      clauseAfter: 15_000_000,
+      priceAfter: 15_000_000,
+      exactPrice: true,
+      tolerance: 15_000_000 * 0.02,
+    });
+    expect(c.manual).toBe(0);
+    expect(c.cost).toBe(0);
+  });
+
+  it("el margen se traga el ruido de comparar contra el precio del día", () => {
+    const c = classifyClauseChange({
+      clauseBefore: 10_000_000,
+      clauseAfter: 10_150_000,
+      priceAfter: 10_000_000,
+      exactPrice: true,
+      tolerance: 10_000_000 * 0.02,
+    });
+    expect(c.cost).toBe(0);
+  });
+});
+
+describe("simulateClause", () => {
+  const base = { cash: 20_000_000, squadValue: 300_000_000, playerValue: 30_000_000 };
+
+  it("resta la cláusula de la caja y suma el jugador a la plantilla", () => {
+    const s = simulateClause({ ...base, clause: 35_000_000 });
+    expect(s.cashAfter).toBe(-15_000_000);
+    expect(s.squadValueAfter).toBe(330_000_000);
+  });
+
+  it("la puja máxima no baja lo mismo que la caja", () => {
+    // 20 + 20% de 300 = 80 antes. Después: (20−35) + 20% de 330 = 51.
+    const s = simulateClause({ ...base, clause: 35_000_000 });
+    expect(s.maxBidBefore).toBe(80_000_000);
+    expect(s.maxBidAfter).toBe(51_000_000);
+  });
+
+  it("dice que llega cuando la puja máxima cubre la cláusula", () => {
+    const s = simulateClause({ ...base, clause: 70_000_000 });
+    expect(s.affordable).toBe(true);
+    expect(s.mustSell).toBe(0);
+  });
+
+  it("y cuánto vender cuando no llega", () => {
+    // Faltan 20 M de puja y vender solo aporta el 80% de lo vendido.
+    const s = simulateClause({ ...base, clause: 100_000_000 });
+    expect(s.affordable).toBe(false);
+    expect(s.mustSell).toBe(25_000_000);
   });
 });

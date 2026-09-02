@@ -285,9 +285,33 @@ export const journalEntries = sqliteTable(
       .default("nota"),
     title: text("title").notNull(),
     body: text("body"),
+    /**
+     * El `href` del módulo del que habla la entrada, o nulo.
+     *
+     * Hace de etiqueta, y por eso no hay tabla de etiquetas: los módulos ya
+     * existen, tienen nombre, icono y tono, y son la única fuente de verdad de
+     * la navegación. Una etiqueta de texto libre acaba siendo tres etiquetas
+     * para la misma cosa.
+     */
+    module: text("module"),
+    /** Ánimo del día, de 1 a 5. Opcional: un diario no es un formulario. */
+    mood: integer("mood"),
+    /**
+     * Cuándo toca revisar una decisión, en epoch. Solo lo usan las de tipo
+     * `decision`: una decisión sin fecha de revisión es una nota.
+     */
+    reviewAt: integer("review_at"),
+    /** Cómo salió, escrito el día que se cierra. */
+    outcome: text("outcome"),
+    verdict: text("verdict", { enum: ["acertada", "fallida", "sin-datos"] }),
     createdAt: integer("created_at").notNull().default(now),
+    updatedAt: integer("updated_at"),
   },
-  (t) => [index("journal_entries_date").on(t.date)],
+  (t) => [
+    index("journal_entries_date").on(t.date),
+    // La cola de decisiones pendientes se ordena por aquí.
+    index("journal_entries_review").on(t.reviewAt),
+  ],
 );
 
 export const goals = sqliteTable("goals", {

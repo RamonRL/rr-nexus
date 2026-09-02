@@ -4,6 +4,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { Delta, Money, PlayerCell } from "@/components/fantasy/bits";
 import type { CatalogRow } from "@/db/fantasy-queries";
+import { normalize } from "@/lib/text";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -33,13 +34,6 @@ const POSITIONS = [
   { id: 5, label: "ENT" },
 ];
 
-/** Sin acentos y en minúsculas: buscar "iñigo" debe encontrar "Iñigo". */
-function normalize(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
-}
 
 export function PlayerCatalog({ rows }: { rows: CatalogRow[] }) {
   const [query, setQuery] = useState("");

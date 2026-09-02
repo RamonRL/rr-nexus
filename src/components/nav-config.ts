@@ -138,7 +138,7 @@ export const navGroups: NavGroup[] = [
         label: "Diario",
         icon: NotebookPen,
         colorVar: "--module-diario",
-        status: "en-curso",
+        status: "activo",
         eyebrow: "Registro",
         blurb:
           "Decisiones, errores y cosas aprendidas, con fecha. Sirve para releer en seis meses y ver si el criterio ha mejorado.",

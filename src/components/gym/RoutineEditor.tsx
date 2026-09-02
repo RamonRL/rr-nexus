@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, Loader2, Plus, Save, Trash2 } from "lucide-reac
 import { toast } from "sonner";
 import { archiveRoutineAction, saveRoutineAction } from "@/app/(app)/gimnasio/actions";
 import type { ExerciseRow, RoutineWithExercises } from "@/db/gym-queries";
+import { includesLoose } from "@/lib/text";
 import { cn } from "@/rr-design/components/cn";
 
 type Draft = {
@@ -311,18 +312,10 @@ function ExercisePicker({
   onCancel: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const normalized = query
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
 
-  const matches = catalog.filter((e) => {
-    const haystack = `${e.name} ${e.muscleGroup} ${e.equipment}`
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "");
-    return haystack.includes(normalized);
-  });
+  const matches = catalog.filter((e) =>
+    includesLoose(`${e.name} ${e.muscleGroup} ${e.equipment}`, query),
+  );
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-accent/40 bg-surface p-3">

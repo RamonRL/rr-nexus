@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { saveExerciseNotesAction } from "@/app/(app)/gimnasio/actions";
 import type { PlannedExercise } from "@/db/gym-queries";
+import { normalize } from "@/lib/text";
 import { cn } from "@/rr-design/components/cn";
 
 /**
@@ -413,9 +414,3 @@ function ExercisePicker({
   );
 }
 
-function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
-}

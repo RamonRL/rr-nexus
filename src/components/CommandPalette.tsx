@@ -47,7 +47,9 @@ const QUICK_ACTIONS: { label: string; href: string; colorVar: string; hint: stri
   },
   {
     label: "Apuntar una entrada en el diario",
-    href: "/diario",
+    // Con el parámetro, la caja de escribir se enfoca al llegar. Sin él, entrar
+    // a leer no abre el teclado del móvil.
+    href: "/diario?escribir=1",
     colorVar: "--module-diario",
     hint: "Diario",
   },

@@ -4,6 +4,7 @@ import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { Check, ClipboardCopy, Search } from "lucide-react";
 import { toast } from "sonner";
 import { toggleStickerAction } from "@/app/(app)/colecciones/actions";
+import { editionLegend, editionStyle } from "@/components/colecciones/editions";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { ProgressMeter } from "@/components/patterns/ProgressMeter";
 import { StatNumber } from "@/components/patterns/StatNumber";
@@ -197,6 +198,31 @@ export function Checklist({ items, owned: initialOwned }: { items: Item[]; owned
         </div>
       </div>
 
+      {editions.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {editionLegend(editions).map((e) => (
+            <span key={e.edition} className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className={cn("size-2.5 rounded-sm border border-border", e.swatch)}
+              />
+              <span className="font-mono text-[0.5rem] uppercase tracking-[0.16em] text-muted-foreground">
+                {e.label}
+              </span>
+            </span>
+          ))}
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="size-2.5 rounded-sm border border-dashed border-border opacity-50"
+            />
+            <span className="font-mono text-[0.5rem] uppercase tracking-[0.16em] text-muted-foreground">
+              Aún no ha salido
+            </span>
+          </span>
+        </div>
+      ) : null}
+
       {groups.length === 0 ? (
         <p className="font-editorial text-sm text-muted-foreground">
           Ningún cromo cumple ese filtro.
@@ -255,27 +281,39 @@ function Sticker({
   owned: boolean;
   onToggle: () => void;
 }) {
+  const edition = editionStyle(item.edition);
+  // El álbum imprime en blanco los cromos que saldrán en ediciones futuras. No
+  // es un fallo de la extracción: es que todavía no existen, y la celda tiene
+  // que decirlo en vez de fingir un cromo buscable.
+  const unreleased = item.name == null;
+
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-pressed={owned}
-      aria-label={`${item.code}${item.name ? ` · ${item.name}` : ""}`}
-      title={item.name ?? undefined}
+      aria-label={`${item.code}${item.name ? ` · ${item.name}` : " · aún no ha salido"}`}
+      title={item.name ?? "Aún no ha salido"}
       className={cn(
-        "flex min-h-[3.5rem] flex-col items-start justify-center gap-0.5 rounded-md border px-2 py-1.5 text-left outline-none",
+        "relative flex min-h-[3.5rem] flex-col items-start justify-center gap-0.5 overflow-hidden rounded-md border px-2 py-1.5 text-left outline-none",
         "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
         "focus-visible:ring-2 focus-visible:ring-accent",
-        owned
-          ? "border-accent/60 bg-accent/10"
-          : "border-border bg-surface hover:border-accent/40",
+        // El acento manda cuando el cromo está pegado: el tinte de la edición no
+        // puede competir con la única señal que hay que leer de un vistazo.
+        owned ? "border-accent/60 bg-accent/10" : cn("border-border", edition.cell),
+        !owned && !unreleased && "hover:border-accent/40",
+        unreleased && "border-dashed opacity-45",
       )}
     >
+      {/* El raíl sobrevive al relleno de acento: la edición se sigue viendo con
+          el cromo ya pegado. */}
+      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5", edition.rail)} />
+
       <span className="flex w-full items-center justify-between gap-1">
         <span
           className={cn(
             "tabular font-display text-lg leading-none",
-            owned ? "text-accent" : "text-foreground",
+            owned ? "text-accent" : unreleased ? "text-muted-foreground" : "text-foreground",
           )}
         >
           {item.code}
@@ -288,7 +326,7 @@ function Sticker({
           owned ? "text-muted-foreground" : "text-muted-foreground/70",
         )}
       >
-        {item.name ?? "—"}
+        {item.name ?? "sin salir"}
       </span>
     </button>
   );

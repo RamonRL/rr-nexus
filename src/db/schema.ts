@@ -635,6 +635,8 @@ export const collections = sqliteTable("collections", {
   publisher: text("publisher"),
   /** `2026-27`. */
   season: text("season"),
+  /** Ruta pública de la imagen de cabecera, si la colección tiene. */
+  banner: text("banner"),
   createdAt: integer("created_at").notNull().default(now),
 });
 

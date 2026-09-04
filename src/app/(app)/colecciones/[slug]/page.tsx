@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -34,6 +35,23 @@ export default async function ColeccionPage({
           <ArrowLeft className="size-3.5" />
           Colecciones
         </Link>
+
+        {/* La imagen oficial del álbum manda: es la identidad de la colección y
+            se reconoce antes de leer nada. El título va debajo y no encima,
+            porque encima sería tapar la portada con su propio nombre. */}
+        {data.collection.banner ? (
+          <div className="relative mt-4 aspect-[6/1] w-full overflow-hidden rounded-lg border border-border">
+            <Image
+              src={data.collection.banner}
+              alt={data.collection.name}
+              fill
+              priority
+              sizes="(min-width: 1024px) 64rem, 100vw"
+              className="object-cover"
+            />
+          </div>
+        ) : null}
+
         <h1 className="mt-4 font-display text-4xl sm:text-5xl">{data.collection.name}</h1>
         <p className="mt-2 font-mono text-[0.58rem] uppercase tracking-[0.24em] text-muted-foreground">
           {data.collection.publisher} · {data.collection.season}

@@ -379,6 +379,7 @@ writeFileSync(
       name: "LaLiga Este 2026-27",
       publisher: "Panini",
       season: "2026-27",
+      banner: "/colecciones/liga-este-2026-27.webp",
       items,
     },
     null,

@@ -37,10 +37,18 @@ const db =
     : createClient({ url: e.DATABASE_URL ?? "file:./data/rr-nexus.db" });
 
 await db.execute({
-  sql: `insert into collections (slug, name, publisher, season) values (?, ?, ?, ?)
+  sql: `insert into collections (slug, name, publisher, season, banner)
+        values (?, ?, ?, ?, ?)
         on conflict(slug) do update set name = excluded.name,
-          publisher = excluded.publisher, season = excluded.season`,
-  args: [data.slug, data.name, data.publisher ?? null, data.season ?? null],
+          publisher = excluded.publisher, season = excluded.season,
+          banner = excluded.banner`,
+  args: [
+    data.slug,
+    data.name,
+    data.publisher ?? null,
+    data.season ?? null,
+    data.banner ?? null,
+  ],
 });
 
 const [{ id: collectionId }] = (

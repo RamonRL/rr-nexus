@@ -224,10 +224,10 @@ export const navGroups: NavGroup[] = [
         label: "Viajes",
         icon: Plane,
         colorVar: "--module-viajes",
-        status: "planificado",
+        status: "activo",
         eyebrow: "Rutas",
         blurb:
-          "Viajes hechos y los que quiero hacer, con lo que costaron y lo que aprendí de cada uno.",
+          "Cada viaje con su itinerario día a día, las ideas que aún no tienen hueco y lo que ya está reservado.",
       },
       {
         href: "/hogar",

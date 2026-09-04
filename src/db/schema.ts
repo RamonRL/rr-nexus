@@ -622,6 +622,80 @@ export const fantasyStandings = sqliteTable(
   (t) => [uniqueIndex("fantasy_standings_week_team").on(t.week, t.teamId)],
 );
 
+/* ── Viajes ──────────────────────────────────────────────────────────────── */
+
+/** Qué es cada cosa de un viaje. Decide el icono, el tono y dónde se agrupa. */
+export const TRIP_KINDS = [
+  "transporte",
+  "alojamiento",
+  "playa",
+  "restaurante",
+  "plan",
+  "sitio",
+  "nota",
+] as const;
+
+export const trips = sqliteTable("trips", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  destination: text("destination"),
+  /** `YYYY-MM-DD`. Un viaje pertenece a unos días, no a unos instantes. */
+  startDate: text("start_date"),
+  endDate: text("end_date"),
+  notes: text("notes"),
+  banner: text("banner"),
+  createdAt: integer("created_at").notNull().default(now),
+});
+
+/**
+ * Todo lo de un viaje en una sola tabla: las playas que quieres ver y el ferry
+ * de las nueve y media.
+ *
+ * **La idea y el plan son la misma fila.** Un item sin `date` es una idea —una
+ * cala, un restaurante, algo que hacer— y ponerle fecha es programarlo. Separar
+ * «ideas» de «agenda» en dos tablas obligaría a copiar filas de una a otra al
+ * decidirse, que es justo el momento en el que se pierden los datos y donde
+ * aparecen los duplicados.
+ *
+ * `startsAt` es `HH:MM` y no un epoch: un vuelo sale a las 07:15 hora local del
+ * sitio, y guardarlo como instante obliga a pelearse con el huso cada vez que se
+ * pinta la hora que pone el billete.
+ */
+export const tripItems = sqliteTable(
+  "trip_items",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    tripId: integer("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: TRIP_KINDS }).notNull().default("plan"),
+    title: text("title").notNull(),
+    /** La zona: «Ses Illetes», «Sant Ferran». Agrupa y evita cruzar la isla dos veces. */
+    area: text("area"),
+    notes: text("notes"),
+    /** Enlace a un mapa o a la web. */
+    link: text("link"),
+    /** `YYYY-MM-DD`. Nulo mientras sea solo una idea. */
+    date: text("date"),
+    /** `HH:MM` en hora local del destino. */
+    startsAt: text("starts_at"),
+    endsAt: text("ends_at"),
+    /** Si ya está reservado y pagado, con su localizador. */
+    booked: integer("booked", { mode: "boolean" }).notNull().default(false),
+    reference: text("reference"),
+    price: real("price"),
+    done: integer("done", { mode: "boolean" }).notNull().default(false),
+    position: integer("position").notNull().default(0),
+    createdAt: integer("created_at").notNull().default(now),
+    updatedAt: integer("updated_at"),
+  },
+  (t) => [
+    index("trip_items_trip").on(t.tripId),
+    index("trip_items_day").on(t.tripId, t.date),
+  ],
+);
+
 /* ── Colecciones ─────────────────────────────────────────────────────────── */
 
 /**

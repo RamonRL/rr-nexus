@@ -93,3 +93,15 @@ export function daysUntil(target: Date | string, now: Date = new Date()): number
   const when = typeof target === "string" ? new Date(target) : target;
   return Math.ceil((when.getTime() - now.getTime()) / 86_400_000);
 }
+
+const CLOCK = new Intl.DateTimeFormat("es-ES", {
+  timeZone: TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+/** La hora actual de Madrid como "HH:MM", para saber qué queda por delante hoy. */
+export function nowTime(now: Date = new Date()): string {
+  return CLOCK.format(now);
+}

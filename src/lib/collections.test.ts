@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { type Item, matchesItem, missingText, overall, sectionProgress } from "./collections";
+import {
+  compareCodes,
+  groupBySection,
+  type Item,
+  matchesItem,
+  missingText,
+  overall,
+  sectionProgress,
+} from "./collections";
 
 function item(partial: Partial<Item> & { id: number; code: string }): Item {
   return {
@@ -132,5 +140,78 @@ describe("matchesItem", () => {
 
   it("un cromo sin nombre no rompe la búsqueda", () => {
     expect(matchesItem(item({ id: 9, code: "4", name: null }), "sivera")).toBe(false);
+  });
+});
+
+describe("compareCodes", () => {
+  it("ordena por número y no por texto", () => {
+    // Por texto, "18B" se cuela delante del "2" y la lista de faltas deja de
+    // servir para buscar en el montón.
+    expect(["18B", "2", "1", "18A"].sort(compareCodes)).toEqual(["1", "2", "18A", "18B"]);
+  });
+
+  it("deja el BIS pegado a su número, no al final", () => {
+    expect(["23", "13BIS", "13", "14"].sort(compareCodes)).toEqual([
+      "13",
+      "13BIS",
+      "14",
+      "23",
+    ]);
+  });
+
+  it("mantiene juntas las series con prefijo", () => {
+    expect(["UF10", "UF2", "K3", "K12"].sort(compareCodes)).toEqual([
+      "K3",
+      "K12",
+      "UF2",
+      "UF10",
+    ]);
+  });
+});
+
+describe("groupBySection", () => {
+  // El caso que rompía la pantalla: los cromos que añade la segunda edición van
+  // al final del catálogo, así que un equipo aparece en dos tramos separados.
+  const CON_BIS: Item[] = [
+    item({ id: 10, code: "13", section: "ATHLETIC CLUB DE BILBAO", position: 10 }),
+    item({ id: 11, code: "14", section: "ATHLETIC CLUB DE BILBAO", position: 11 }),
+    item({ id: 12, code: "1", section: "REAL BETIS", position: 12 }),
+    item({
+      id: 13,
+      code: "13BIS",
+      section: "ATHLETIC CLUB DE BILBAO",
+      edition: "2a",
+      position: 514,
+    }),
+  ];
+
+  it("junta en un solo bloque una sección partida en dos tramos", () => {
+    const groups = groupBySection(CON_BIS);
+    expect(groups).toHaveLength(2);
+    expect(groups.map((g) => g.section)).toEqual([
+      "ATHLETIC CLUB DE BILBAO",
+      "REAL BETIS",
+    ]);
+  });
+
+  it("nunca devuelve dos bloques con la misma clave", () => {
+    const sections = groupBySection(CON_BIS).map((g) => g.section);
+    expect(new Set(sections).size).toBe(sections.length);
+  });
+
+  it("coloca el BIS junto a su número dentro del bloque", () => {
+    expect(groupBySection(CON_BIS)[0].items.map((i) => i.code)).toEqual([
+      "13",
+      "13BIS",
+      "14",
+    ]);
+  });
+
+  it("filtrar no reordena el álbum", () => {
+    // Solo queda un cromo del Betis, pero el Athletic sigue yendo primero.
+    const shown = CON_BIS.filter((i) => i.section === "REAL BETIS");
+    expect(groupBySection(shown, CON_BIS).map((g) => g.section)).toEqual(["REAL BETIS"]);
+    const both = groupBySection(CON_BIS.slice(2), CON_BIS).map((g) => g.section);
+    expect(both).toEqual(["ATHLETIC CLUB DE BILBAO", "REAL BETIS"]);
   });
 });

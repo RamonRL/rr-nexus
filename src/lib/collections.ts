@@ -20,6 +20,69 @@ export type Item = {
   position: number;
 };
 
+/**
+ * Ordena dos códigos como los ordena el álbum.
+ *
+ * No sirve ordenar por texto —`18B` se colaría delante del `2`— ni por la
+ * posición del PDF: los cromos que añade una edición nueva vienen al final del
+ * fichero, así que el `13BIS` del Athletic acabaría detrás del 23 en vez de
+ * pegado a su 13, que es donde va en el álbum.
+ *
+ * Se compara el número primero y el sufijo después, con el cromo pelado antes
+ * que sus variantes: 13 · 13BIS · 18A · 18B.
+ */
+export function compareCodes(a: string, b: string): number {
+  const parse = (code: string) => {
+    const m = code.match(/([0-9]+)/);
+    return {
+      n: m ? Number(m[1]) : Number.POSITIVE_INFINITY,
+      suffix: m ? code.slice((m.index ?? 0) + m[1].length) : code,
+      prefix: m ? code.slice(0, m.index ?? 0) : code,
+    };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  return (
+    x.prefix.localeCompare(y.prefix) || x.n - y.n || x.suffix.localeCompare(y.suffix)
+  );
+}
+
+export type SectionGroup = { section: string; items: Item[] };
+
+/**
+ * Los cromos agrupados por sección, en el orden del álbum.
+ *
+ * Agrupar por tramos consecutivos era un fallo con dientes: los cromos que
+ * añade la segunda edición van al final del catálogo, así que nueve equipos
+ * aparecían en **dos tramos separados** y la pantalla pintaba dos bloques con la
+ * misma clave. Con claves repetidas React reutiliza los nodos equivocados al
+ * filtrar, y en la rejilla salían cromos que no casaban con el filtro.
+ *
+ * El orden de las secciones sale de `all` y no de `shown`: filtrar no puede
+ * reordenar el álbum.
+ */
+export function groupBySection(shown: Item[], all: Item[] = shown): SectionGroup[] {
+  const order = new Map<string, number>();
+  for (const item of all) {
+    const seen = order.get(item.section);
+    if (seen == null || item.position < seen) order.set(item.section, item.position);
+  }
+
+  const by = new Map<string, Item[]>();
+  for (const item of shown) {
+    const list = by.get(item.section);
+    if (list) list.push(item);
+    else by.set(item.section, [item]);
+  }
+
+  return [...by.entries()]
+    .sort((a, b) => (order.get(a[0]) ?? 0) - (order.get(b[0]) ?? 0))
+    .map(([section, items]) => ({
+      section,
+      items: [...items].sort((x, y) => compareCodes(x.code, y.code)),
+    }));
+}
+
 export type SectionProgress = {
   section: string;
   sectionKind: "equipo" | "especial";
@@ -103,7 +166,7 @@ export function missingText(items: Item[], owned: Set<number>): string {
     if (s.missing === 0) continue;
     const codes = items
       .filter((i) => i.section === s.section && !owned.has(i.id))
-      .sort((a, b) => a.position - b.position)
+      .sort((a, b) => compareCodes(a.code, b.code))
       .map((i) => i.code);
     lines.push(`${s.section}: ${codes.join(", ")}`);
   }

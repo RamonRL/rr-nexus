@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useMemo, useOptimistic, useState, useTransition } from "react";
+import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { Check, ClipboardCopy, Search } from "lucide-react";
 import { toast } from "sonner";
 import { toggleStickerAction } from "@/app/(app)/colecciones/actions";
@@ -8,6 +8,7 @@ import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { ProgressMeter } from "@/components/patterns/ProgressMeter";
 import { StatNumber } from "@/components/patterns/StatNumber";
 import {
+  groupBySection,
   type Item,
   matchesItem,
   missingText,
@@ -32,7 +33,7 @@ import { cn } from "@/rr-design/components/cn";
 type State = "todos" | "faltan" | "tengo";
 
 export function Checklist({ items, owned: initialOwned }: { items: Item[]; owned: number[] }) {
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
   const [owned, setOwned] = useOptimistic(
     new Set(initialOwned),
     (current: Set<number>, change: { id: number; owned: boolean }) => {
@@ -47,7 +48,6 @@ export function Checklist({ items, owned: initialOwned }: { items: Item[]; owned
   const [state, setState] = useState<State>("todos");
   const [section, setSection] = useState("");
   const [edition, setEdition] = useState("");
-  const deferred = useDeferredValue(query);
 
   const progress = useMemo(() => sectionProgress(items, owned), [items, owned]);
   const totals = useMemo(() => overall(items, owned), [items, owned]);
@@ -60,25 +60,20 @@ export function Checklist({ items, owned: initialOwned }: { items: Item[]; owned
     () =>
       items.filter(
         (i) =>
-          matchesItem(i, deferred) &&
+          matchesItem(i, query) &&
           (section === "" || i.section === section) &&
           (edition === "" || i.edition === edition) &&
           (state === "todos" ||
             (state === "tengo" ? owned.has(i.id) : !owned.has(i.id))),
       ),
-    [items, deferred, section, edition, state, owned],
+    [items, query, section, edition, state, owned],
   );
 
-  // Agrupado por sección conservando el orden del álbum.
-  const groups = useMemo(() => {
-    const out: { section: string; items: Item[] }[] = [];
-    for (const item of shown) {
-      const last = out.at(-1);
-      if (last && last.section === item.section) last.items.push(item);
-      else out.push({ section: item.section, items: [item] });
-    }
-    return out;
-  }, [shown]);
+  // Un bloque por sección, en el orden del álbum. Agruparlo por tramos
+  // consecutivos partía en dos los nueve equipos que reciben cromos en la
+  // segunda edición, y dos bloques con la misma clave hacen que React reutilice
+  // los nodos equivocados al filtrar.
+  const groups = useMemo(() => groupBySection(shown, items), [shown, items]);
 
   function toggle(item: Item) {
     const next = !owned.has(item.id);
@@ -232,7 +227,6 @@ export function Checklist({ items, owned: initialOwned }: { items: Item[]; owned
                       key={item.id}
                       item={item}
                       owned={owned.has(item.id)}
-                      disabled={pending}
                       onToggle={() => toggle(item)}
                     />
                   ))}
@@ -255,19 +249,16 @@ export function Checklist({ items, owned: initialOwned }: { items: Item[]; owned
 function Sticker({
   item,
   owned,
-  disabled,
   onToggle,
 }: {
   item: Item;
   owned: boolean;
-  disabled: boolean;
   onToggle: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onToggle}
-      disabled={disabled}
       aria-pressed={owned}
       aria-label={`${item.code}${item.name ? ` · ${item.name}` : ""}`}
       title={item.name ?? undefined}

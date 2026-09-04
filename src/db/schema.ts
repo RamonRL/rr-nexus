@@ -622,6 +622,73 @@ export const fantasyStandings = sqliteTable(
   (t) => [uniqueIndex("fantasy_standings_week_team").on(t.week, t.teamId)],
 );
 
+/* ── Colecciones ─────────────────────────────────────────────────────────── */
+
+/**
+ * Un álbum de cromos. La tabla existe en plural desde el principio porque la
+ * siguiente colección no puede obligar a rediseñar la pantalla.
+ */
+export const collections = sqliteTable("collections", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  publisher: text("publisher"),
+  /** `2026-27`. */
+  season: text("season"),
+  createdAt: integer("created_at").notNull().default(now),
+});
+
+/**
+ * El catálogo de cromos, sembrado desde el PDF oficial.
+ *
+ * `code` es texto y no un entero porque el álbum tiene `18A`, `13BIS`, `UF12` y
+ * `K7`. Y la identidad es **(colección, sección, código)**, no el código solo:
+ * cada equipo numera del 1 al 20, así que el 7 del Alavés y el 7 del Betis son
+ * cromos distintos.
+ *
+ * `name` es nulo a propósito en los siete cromos que el álbum publica en blanco.
+ */
+export const collectionItems = sqliteTable(
+  "collection_items",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    collectionId: integer("collection_id")
+      .notNull()
+      .references(() => collections.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    /** `base`, `2a`… La edición en la que apareció el cromo. */
+    edition: text("edition").notNull().default("base"),
+    /** El equipo o la sección especial: es lo que agrupa y filtra la pantalla. */
+    section: text("section").notNull(),
+    sectionKind: text("section_kind", { enum: ["equipo", "especial"] })
+      .notNull()
+      .default("equipo"),
+    name: text("name"),
+    role: text("role"),
+    /** El orden del PDF, que es el del álbum. */
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("collection_items_key").on(t.collectionId, t.section, t.code),
+    index("collection_items_section").on(t.collectionId, t.section),
+  ],
+);
+
+/**
+ * Los cromos que ya están pegados.
+ *
+ * Tabla aparte y no una columna en el catálogo, y esto es lo importante: quedan
+ * al menos dos ediciones por salir, y volver a sembrar el catálogo **no puede
+ * borrar el progreso**. La fila existe o no existe; no hay contador de repes
+ * porque la decisión fue una casilla, no un montón.
+ */
+export const collectionOwned = sqliteTable("collection_owned", {
+  itemId: integer("item_id")
+    .primaryKey()
+    .references(() => collectionItems.id, { onDelete: "cascade" }),
+  at: integer("at").notNull().default(now),
+});
+
 /**
  * Una fila por tipo de captura con su último resultado. Existe para poder
  * decir la verdad en pantalla — "capturado hace 12 minutos" — en vez de dar a

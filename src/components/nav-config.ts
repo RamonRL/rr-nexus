@@ -5,6 +5,7 @@ import {
   GraduationCap,
   HeartPulse,
   House,
+  Library,
   LayoutDashboard,
   NotebookPen,
   Plane,
@@ -198,6 +199,16 @@ export const navGroups: NavGroup[] = [
   {
     eyebrow: "Vida",
     items: [
+      {
+        href: "/colecciones",
+        label: "Colecciones",
+        icon: Library,
+        colorVar: "--module-colecciones",
+        status: "activo",
+        eyebrow: "Álbumes",
+        blurb:
+          "Los álbumes de cromos, con su checklist. Qué llevas pegado, qué te falta y la lista lista para copiar y mandar.",
+      },
       {
         href: "/lecturas",
         label: "Lecturas",

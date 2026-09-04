@@ -15,7 +15,8 @@
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/db/seed.ts",
     "db:migrate-turso": "node scripts/migrate-to-turso.mjs",
-    "brand": "node scripts/process-brand.mjs"
+    "brand": "node scripts/process-brand.mjs",
+    "db:collections": "node scripts/seed-collections.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.17.4",

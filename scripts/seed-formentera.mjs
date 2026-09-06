@@ -21,10 +21,8 @@ const TRIP = {
   slug: "formentera-2026",
   name: "Formentera",
   destination: "Formentera, Illes Balears",
-  // Provisionales: el itinerario también pinta cualquier día que tenga algo
-  // programado, así que ajustar esto luego no pierde nada.
-  startDate: "2026-09-07",
-  endDate: "2026-09-13",
+  startDate: "2026-09-09",
+  endDate: "2026-09-15",
   notes:
     "No hay aeropuerto en Formentera: se vuela a Ibiza y se cruza en ferry a La Savina (unos 30 min). En la isla, moto o coche de alquiler; los caminos verdes son para bici y a pie.",
 };

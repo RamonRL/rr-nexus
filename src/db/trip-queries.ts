@@ -56,6 +56,8 @@ export async function getTrip(slug: string): Promise<TripDetail | null> {
           area: tripItems.area,
           notes: tripItems.notes,
           link: tripItems.link,
+          lat: tripItems.lat,
+          lon: tripItems.lon,
           date: tripItems.date,
           startsAt: tripItems.startsAt,
           endsAt: tripItems.endsAt,

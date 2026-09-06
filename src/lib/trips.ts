@@ -25,6 +25,9 @@ export type TripItem = {
   area: string | null;
   notes: string | null;
   link: string | null;
+  /** Dónde cae en el mapa. Nulas si el sitio no está situado. */
+  lat: number | null;
+  lon: number | null;
   date: IsoDate | null;
   startsAt: string | null;
   endsAt: string | null;

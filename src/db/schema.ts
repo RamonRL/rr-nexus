@@ -676,6 +676,12 @@ export const tripItems = sqliteTable(
     notes: text("notes"),
     /** Enlace a un mapa o a la web. */
     link: text("link"),
+    /**
+     * Dónde cae en el mapa de la isla. Nulas mientras no se sepa: un sitio sin
+     * coordenadas sigue siendo un plan válido, simplemente no se dibuja.
+     */
+    lat: real("lat"),
+    lon: real("lon"),
     /** `YYYY-MM-DD`. Nulo mientras sea solo una idea. */
     date: text("date"),
     /** `HH:MM` en hora local del destino. */

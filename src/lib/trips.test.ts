@@ -16,6 +16,8 @@ function it_(partial: Partial<TripItem> & { id: number; title: string }): TripIt
     area: null,
     notes: null,
     link: null,
+    lat: null,
+    lon: null,
     date: null,
     startsAt: null,
     endsAt: null,

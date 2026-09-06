@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { Check, ExternalLink, Plus, Search } from "lucide-react";
+import { useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
+import { Check, ExternalLink, Map, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { toggleTripItemDoneAction } from "@/app/(app)/viajes/actions";
+import { IslandMap, mapPoints } from "@/components/viajes/IslandMap";
 import { ItemForm } from "@/components/viajes/ItemForm";
 import { IDEA_ORDER, kindMeta } from "@/components/viajes/kinds";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
@@ -49,6 +50,11 @@ export function TripBoard({
 }) {
   const [tab, setTab] = useState<Tab>("itinerario");
   const [query, setQuery] = useState("");
+  // Lo que hay bajo el cursor y lo que se ha dejado clavado. Lo clavado gana:
+  // si has clicado algo, mover el ratón por la lista no te lo quita.
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [pinned, setPinned] = useState<number | null>(null);
+  const [showMap, setShowMap] = useState(true);
   const [editing, setEditing] = useState<number | null>(null);
   const [adding, setAdding] = useState<{ date?: string; kind?: TripKind } | null>(null);
   const [, startTransition] = useTransition();
@@ -81,6 +87,32 @@ export function TripBoard({
       })).filter((g) => g.items.length > 0),
     [ideas],
   );
+
+  const points = useMemo(() => mapPoints(items), [items]);
+  const activeId = pinned ?? hovered;
+
+  /** Clicar un punto lleva a su tarjeta, aunque viva en la otra pestaña. */
+  function pick(id: number) {
+    setPinned(id);
+    const item = items.find((i) => i.id === id);
+    if (item) setTab(isIdea(item) ? "ideas" : "itinerario");
+  }
+
+  useEffect(() => {
+    if (pinned == null) return;
+
+    const card = document.querySelector(`[data-item-id="${pinned}"]`);
+    card?.scrollIntoView({
+      block: "nearest",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPinned(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pinned]);
 
   function toggleDone(item: TripItem) {
     const nextDone = !done.has(item.id);
@@ -115,6 +147,28 @@ export function TripBoard({
           </p>
         ) : null}
       </section>
+
+      {/* Solo en PC: la gracia del mapa es señalar con el cursor, y en un
+          móvil se comería media pantalla sin dar nada a cambio. */}
+      {points.length > 0 ? (
+        <section className="hidden flex-col gap-3 md:flex">
+          <div className="flex items-baseline justify-between gap-4">
+            <Eyebrow>La isla</Eyebrow>
+            <button
+              type="button"
+              onClick={() => setShowMap(!showMap)}
+              className="inline-flex items-center gap-1.5 font-mono text-[0.55rem] uppercase tracking-[0.16em] text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Map className="size-3" />
+              {showMap ? "Ocultar mapa" : "Ver mapa"}
+            </button>
+          </div>
+
+          {showMap ? (
+            <IslandMap points={points} activeId={activeId} onHover={setHovered} onPick={pick} />
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="-mx-1 overflow-x-auto">
         <div className="flex min-w-max gap-1 border-b border-border px-1">
@@ -172,6 +226,8 @@ export function TripBoard({
                         key={item.id}
                         item={item}
                         done={done.has(item.id)}
+                        active={activeId === item.id}
+                        onHover={setHovered}
                         onEdit={() => setEditing(item.id)}
                         onToggle={() => toggleDone(item)}
                       />
@@ -273,6 +329,8 @@ export function TripBoard({
                         <IdeaCard
                           key={item.id}
                           item={item}
+                          active={activeId === item.id}
+                          onHover={setHovered}
                           onEdit={() => setEditing(item.id)}
                         />
                       ),
@@ -292,20 +350,28 @@ export function TripBoard({
 function Row({
   item,
   done,
+  active,
+  onHover,
   onEdit,
   onToggle,
 }: {
   item: TripItem;
   done: boolean;
+  active: boolean;
+  onHover: (id: number | null) => void;
   onEdit: () => void;
   onToggle: () => void;
 }) {
   const meta = kindMeta(item.kind);
   return (
     <div
+      data-item-id={item.id}
+      onPointerEnter={() => onHover(item.id)}
+      onPointerLeave={() => onHover(null)}
       className={cn(
-        "group flex items-start gap-3 rounded-md border border-border bg-surface p-3",
+        "group flex items-start gap-3 rounded-md border bg-surface p-3",
         "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+        active ? "border-accent/60" : "border-border",
         done && "opacity-50",
       )}
     >
@@ -371,14 +437,30 @@ function Row({
 }
 
 /** Una idea suelta: se pulsa para abrirla y ponerle día. */
-function IdeaCard({ item, onEdit }: { item: TripItem; onEdit: () => void }) {
+function IdeaCard({
+  item,
+  active,
+  onHover,
+  onEdit,
+}: {
+  item: TripItem;
+  active: boolean;
+  onHover: (id: number | null) => void;
+  onEdit: () => void;
+}) {
   return (
     <button
       type="button"
+      data-item-id={item.id}
       onClick={onEdit}
+      onPointerEnter={() => onHover(item.id)}
+      onPointerLeave={() => onHover(null)}
+      onFocus={() => onHover(item.id)}
+      onBlur={() => onHover(null)}
       className={cn(
-        "flex flex-col items-start gap-1 rounded-lg border border-border bg-surface p-3 text-left outline-none",
+        "flex flex-col items-start gap-1 rounded-lg border bg-surface p-3 text-left outline-none",
         "transition-colors duration-150 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+        active ? "border-accent/60" : "border-border",
         "hover:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent",
       )}
     >

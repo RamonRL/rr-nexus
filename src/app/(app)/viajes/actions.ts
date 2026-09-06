@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { logActivity } from "@/db/queries";
 import { activityLog, TRIP_KINDS, tripItems, trips } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth-server";
+import { parseLatLon } from "@/lib/geo";
 import { nowSeconds } from "@/lib/today";
 
 /**
@@ -28,6 +29,9 @@ const itemSchema = z.object({
   area: z.string().max(120).nullable(),
   notes: z.string().max(4000).nullable(),
   link: z.string().max(500).nullable(),
+  /** Lo que ya tuviera guardado: el enlace solo lo pisa si trae posición. */
+  lat: z.number().min(-90).max(90).nullable(),
+  lon: z.number().min(-180).max(180).nullable(),
   /** Nulo mientras sea una idea; con fecha entra en el itinerario. */
   date: z.string().regex(ISO_DATE).nullable(),
   startsAt: z.string().regex(HH_MM).nullable(),
@@ -50,12 +54,20 @@ export async function saveTripItemAction(input: unknown): Promise<TripResult> {
     return { ok: false, error: "La hora de fin va antes que la de inicio." };
   }
 
+  // El enlace es la fuente de la posición cuando la trae dentro. Si no la
+  // trae, lo que ya estuviera guardado se queda: un enlace a la web del
+  // restaurante no tiene por qué borrar su punto del mapa.
+  const fromLink = parseLatLon(e.link);
+  const place = fromLink ?? (e.lat != null && e.lon != null ? { lat: e.lat, lon: e.lon } : null);
+
   const values = {
     kind: e.kind,
     title: e.title.trim(),
     area: e.area?.trim() || null,
     notes: e.notes?.trim() || null,
     link: e.link?.trim() || null,
+    lat: place?.lat ?? null,
+    lon: place?.lon ?? null,
     date: e.date,
     // Una hora sin día no significa nada: se cae con la fecha.
     startsAt: e.date ? e.startsAt : null,

@@ -9,6 +9,7 @@ import {
   saveTripItemAction,
 } from "@/app/(app)/viajes/actions";
 import { KINDS } from "@/components/viajes/kinds";
+import { isShortMapLink, parseLatLon } from "@/lib/geo";
 import type { TripItem, TripKind } from "@/lib/trips";
 import { cn } from "@/rr-design/components/cn";
 
@@ -55,6 +56,10 @@ export function ItemForm({
   const [reference, setReference] = useState(item?.reference ?? "");
   const [price, setPrice] = useState(item?.price != null ? String(item.price) : "");
 
+  // El enlace manda cuando trae posición; si no, se queda la que ya tuviera.
+  const place =
+    parseLatLon(link) ?? (item?.lat != null && item?.lon != null ? { lat: item.lat, lon: item.lon } : null);
+
   function save() {
     if (title.trim() === "") {
       toast.error("Ponle un nombre.");
@@ -69,6 +74,8 @@ export function ItemForm({
         area: area.trim() || null,
         notes: notes.trim() || null,
         link: link.trim() || null,
+        lat: item?.lat ?? null,
+        lon: item?.lon ?? null,
         date: date || null,
         startsAt: startsAt || null,
         endsAt: endsAt || null,
@@ -141,6 +148,20 @@ export function ItemForm({
         <Field label="Zona" value={area} onChange={setArea} placeholder="Ses Illetes" />
         <Field label="Enlace" value={link} onChange={setLink} placeholder="maps…" />
       </div>
+
+      {/* El enlace es también la posición en el mapa, cuando la lleva dentro.
+          Lo que no puede hacer el navegador es resolver un enlace corto, así
+          que eso se dice en vez de dejar el punto en blanco sin explicación. */}
+      {place ? (
+        <p className="tabular font-mono text-[0.55rem] uppercase tracking-[0.14em] text-accent">
+          En el mapa · {place.lat.toFixed(4)}, {place.lon.toFixed(4)}
+        </p>
+      ) : isShortMapLink(link) ? (
+        <p className="font-editorial text-xs text-muted-foreground">
+          Ese enlace corto no lleva las coordenadas dentro. Ábrelo y pega el de la barra de
+          direcciones, o escribe aquí <code className="font-mono">38.6879, 1.4324</code>.
+        </p>
+      ) : null}
 
       <textarea
         value={notes}

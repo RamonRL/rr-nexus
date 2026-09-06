@@ -80,7 +80,7 @@ const IDEAS = [
   ["plan", "Snorkel sobre la posidonia", "Es Caló · Ses Platgetes", "La pradera de posidonia de Formentera es Patrimonio de la Humanidad y es lo que da ese color al agua."],
   ["plan", "Vuelta por los caminos verdes", "Toda la isla", "Treinta y dos rutas señalizadas para bici y a pie, fuera del asfalto."],
   ["plan", "Paddle surf en Estany des Peix", "La Savina", "Agua plana y poca profundidad: el sitio fácil para remar."],
-  ["plan", "Puesta de sol en Cala Saona", "Poniente", "La alternativa a Barbaria si se quiere cenar cerca después."],
+  ["plan", "Puesta de sol en Cala Saona", "Poniente", "El sol cae al mar entre los acantilados rojos, y hay chiringuito al lado para esperarlo."],
 ];
 
 const [, , target] = process.argv;

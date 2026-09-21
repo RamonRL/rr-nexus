@@ -245,7 +245,7 @@ export const navGroups: NavGroup[] = [
         label: "El Plan",
         icon: Mountain,
         colorVar: "--module-el-plan",
-        status: "planificado",
+        status: "en-curso",
         eyebrow: "Suiza",
         blurb:
           "La mudanza a Suiza: trabajo para los dos, alemán, vivienda y el papeleo. Un año o año y medio para tenerlo todo encajado.",

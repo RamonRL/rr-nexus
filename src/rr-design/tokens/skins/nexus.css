@@ -74,6 +74,7 @@
   --module-viajes: oklch(0.52 0.12 175);
   --module-hogar: oklch(0.55 0.15 40);
   --module-fantasy: oklch(0.53 0.19 352);
+  --module-el-plan: oklch(0.53 0.20 12);
 }
 
 /* ── Dark — placa casi negra bajo neón (por defecto) ────────────────────── */
@@ -134,4 +135,5 @@
   --module-viajes: oklch(0.78 0.12 175);      /* turquesa */
   --module-hogar: oklch(0.76 0.14 40);        /* terracota */
   --module-fantasy: oklch(0.74 0.17 352);     /* carmín — competición */
+  --module-el-plan: oklch(0.74 0.18 12);      /* rojo suizo — la meta */
 }

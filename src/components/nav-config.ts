@@ -7,6 +7,7 @@ import {
   House,
   Library,
   LayoutDashboard,
+  Mountain,
   NotebookPen,
   Plane,
   Repeat,
@@ -238,6 +239,16 @@ export const navGroups: NavGroup[] = [
         eyebrow: "Casa",
         blurb:
           "Suscripciones, mantenimiento e inventario. Sobre todo las suscripciones: es donde se escapa el dinero sin que nadie lo mire.",
+      },
+      {
+        href: "/el-plan",
+        label: "El Plan",
+        icon: Mountain,
+        colorVar: "--module-el-plan",
+        status: "planificado",
+        eyebrow: "Suiza",
+        blurb:
+          "La mudanza a Suiza: trabajo para los dos, alemán, vivienda y el papeleo. Un año o año y medio para tenerlo todo encajado.",
       },
     ],
   },

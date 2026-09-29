@@ -53,7 +53,7 @@ export async function setFoodVerdictsAction(input: unknown): Promise<VerdictResu
     }
 
     await logOncePerDay();
-    revalidatePath("/nutricion");
+    revalidatePath("/nutricion/despensa");
     return { ok: true };
   } catch (err) {
     console.error("[nutricion] guardar veredictos falló:", err);

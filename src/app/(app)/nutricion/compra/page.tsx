@@ -3,12 +3,13 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { moduleByHref } from "@/components/nav-config";
 import { HomeLunchToggles } from "@/components/nutricion/HomeLunchToggles";
+import { ShoppingSection } from "@/components/nutricion/ShoppingSection";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
 import { ModuleHeader } from "@/components/patterns/ModuleHeader";
 import { getHomeLunches } from "@/db/queries";
 import { cycleWeek, WEEK_LABELS } from "@/lib/meal-plan";
 import { addDays } from "@/lib/metrics";
-import { type Line, shoppingList } from "@/lib/shopping";
+import { shoppingList } from "@/lib/shopping";
 import { today } from "@/lib/today";
 import { weekdayIndex } from "@/lib/week";
 import { cn } from "@/rr-design/components/cn";
@@ -105,15 +106,17 @@ export default async function CompraPage({
         </div>
       </section>
 
-      <ListSection
+      <ShoppingSection
+        storageKey={`rr-nexus:compra:${firstMonday}:despensa`}
         title={horizon === 1 ? "Despensa" : "Despensa, para toda la tanda"}
         hint="Aguanta semanas: se compra una vez."
         lines={list.pantry}
       />
 
       {weeks.map((w, i) => (
-        <ListSection
+        <ShoppingSection
           key={w.monday}
+          storageKey={`rr-nexus:compra:${w.monday}:fresco`}
           title={`Fresco · semana ${WEEK_LABELS[w.cycle]}, del ${label(w.monday)}`}
           hint={i === 0 ? "Para esta semana." : "Cómpralo esa semana, o congela la carne y el pescado el día de la compra."}
           lines={list.fresh[i]}
@@ -125,38 +128,5 @@ export default async function CompraPage({
         del domingo) no entran: se compran según lo que decidas ese día.
       </p>
     </div>
-  );
-}
-
-function ListSection({ title, hint, lines }: { title: string; hint: string; lines: Line[] }) {
-  const sections = [...new Set(lines.map((l) => l.section))];
-  return (
-    <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <Eyebrow>{title}</Eyebrow>
-        <span className="font-editorial text-xs text-muted-foreground">{hint}</span>
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        {sections.map((section) => (
-          <div key={section} className="rounded-lg border border-border bg-surface p-4">
-            <h3 className="mb-3 font-mono text-[0.55rem] uppercase tracking-[0.22em] text-muted-foreground">
-              {section}
-            </h3>
-            <ul className="flex flex-col gap-2">
-              {lines
-                .filter((l) => l.section === section)
-                .map((l) => (
-                  <li key={l.id} className="flex items-baseline justify-between gap-4 font-editorial text-sm">
-                    <span className={l.amount === null ? "text-muted-foreground" : "text-foreground/90"}>
-                      {l.name}
-                    </span>
-                    <span className="tabular shrink-0 text-right text-muted-foreground">{l.label}</span>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }

@@ -50,9 +50,8 @@ export default function NutricionPage() {
             <h2 className="font-display text-4xl leading-none sm:text-5xl">{guide.label}</h2>
             <p className="font-editorial text-base text-foreground/85">{plan.focus}</p>
             <dl className="mt-2 grid gap-3 border-t border-border pt-4 font-editorial text-sm">
-              <Portion term="Proteína" value="Una palma y media por comida, ≈ 175 g al día" />
+              <Portion term="Proteína" value="≈ 175 g, en cada comida principal" />
               <Portion term="Hidrato" value={guide.carbs} />
-              <Portion term="Grasa" value="Uno o dos pulgares por comida" />
               <Portion term="Total" value={guide.kcal} />
             </dl>
           </div>

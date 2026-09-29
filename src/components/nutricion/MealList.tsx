@@ -1,3 +1,4 @@
+import { RecipeDialog } from "@/components/nutricion/RecipeDialog";
 import type { Meal } from "@/lib/meal-plan";
 
 /** Las comidas de un día, en columna de hora. La alternativa de cantina va debajo del plato de casa. */
@@ -15,7 +16,7 @@ export function MealList({ meals }: { meals: Meal[] }) {
             </span>
             <p className="font-editorial text-sm leading-snug text-foreground/90">
               {m.cantina ? <span className="text-muted-foreground">En casa · </span> : null}
-              {m.dish}
+              {m.recipe ? <RecipeDialog label={m.dish} recipe={m.recipe} /> : m.dish}
             </p>
             {m.cantina ? (
               <p className="font-editorial text-sm leading-snug text-foreground/90">

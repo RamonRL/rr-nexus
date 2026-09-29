@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   activityLog,
   bodyMetrics,
+  foodPreferences,
   goals,
   habitEntries,
   habits,
@@ -339,5 +340,19 @@ export async function logActivity(entry: {
       });
     },
     undefined,
+  );
+}
+
+/* ── Nutrición ───────────────────────────────────────────────────────────── */
+
+/** Veredicto por slug de alimento. Lo que no aparece es "me da igual". */
+export async function getFoodPreferences(): Promise<Record<string, "si" | "no">> {
+  return safe(
+    "getFoodPreferences",
+    async () => {
+      const rows = await db.select().from(foodPreferences);
+      return Object.fromEntries(rows.map((r) => [r.slug, r.verdict]));
+    },
+    {},
   );
 }

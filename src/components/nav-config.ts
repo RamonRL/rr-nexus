@@ -95,7 +95,7 @@ export const navGroups: NavGroup[] = [
         label: "Nutrición",
         icon: Salad,
         colorVar: "--module-nutricion",
-        status: "planificado",
+        status: "en-curso",
         eyebrow: "Alimentación",
         blurb:
           "Comidas del día, macros y recetas que repito. El objetivo no es contar calorías toda la vida, es tener a mano lo que ya sé que funciona y una lista de la compra que se escriba sola.",

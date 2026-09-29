@@ -91,13 +91,16 @@ export const EXERCISE_CATALOG: CatalogExercise[] = [
   { slug: "zancadas", name: "Zancadas", muscleGroup: "cuadriceps", pattern: "zancada", equipment: "mancuernas", restSec: 120 },
   { slug: "bulgaras", name: "Zancadas búlgaras", muscleGroup: "cuadriceps", pattern: "zancada", equipment: "mancuernas", restSec: 120 },
   { slug: "step-up", name: "Subida al cajón", muscleGroup: "cuadriceps", pattern: "zancada", equipment: "mancuernas", restSec: 90 },
+  { slug: "salto-cajon", name: "Salto al cajón", muscleGroup: "cuadriceps", pattern: "sentadilla", equipment: "peso-corporal", isBodyweight: true, restSec: 90 },
 
   // ── Femoral ──────────────────────────────────────────────────────────────
   { slug: "peso-muerto", name: "Peso muerto", muscleGroup: "femoral", pattern: "bisagra", equipment: "barra", restSec: 240 },
+  { slug: "peso-muerto-hexagonal", name: "Peso muerto con barra hexagonal", muscleGroup: "femoral", pattern: "bisagra", equipment: "barra", restSec: 180 },
   { slug: "peso-muerto-rumano", name: "Peso muerto rumano", muscleGroup: "femoral", pattern: "bisagra", equipment: "barra", restSec: 180 },
   { slug: "peso-muerto-piernas-rigidas", name: "Peso muerto a piernas rígidas", muscleGroup: "femoral", pattern: "bisagra", equipment: "barra", restSec: 180 },
   { slug: "buenos-dias", name: "Buenos días", muscleGroup: "femoral", pattern: "bisagra", equipment: "barra", restSec: 150 },
   { slug: "curl-femoral-tumbado", name: "Curl femoral tumbado", muscleGroup: "femoral", pattern: "aislamiento", equipment: "maquina", restSec: 90 },
+  { slug: "curl-nordico", name: "Curl nórdico", muscleGroup: "femoral", pattern: "aislamiento", equipment: "peso-corporal", isBodyweight: true, restSec: 120 },
   { slug: "curl-femoral-sentado", name: "Curl femoral sentado", muscleGroup: "femoral", pattern: "aislamiento", equipment: "maquina", restSec: 90 },
 
   // ── Glúteo ───────────────────────────────────────────────────────────────
@@ -117,6 +120,7 @@ export const EXERCISE_CATALOG: CatalogExercise[] = [
   { slug: "elevacion-piernas-colgado", name: "Elevación de piernas colgado", muscleGroup: "core", pattern: "core", equipment: "peso-corporal", isBodyweight: true, restSec: 90 },
   { slug: "rueda-abdominal", name: "Rueda abdominal", muscleGroup: "core", pattern: "core", equipment: "peso-corporal", isBodyweight: true, restSec: 75 },
   { slug: "crunch-polea", name: "Crunch en polea", muscleGroup: "core", pattern: "core", equipment: "polea", restSec: 75 },
+  { slug: "plancha-copenhague", name: "Plancha Copenhague", muscleGroup: "core", pattern: "core", equipment: "peso-corporal", isBodyweight: true, restSec: 60 },
   { slug: "pallof-press", name: "Pallof press", muscleGroup: "core", pattern: "core", equipment: "polea", restSec: 60 },
 
   // ── Antebrazo ────────────────────────────────────────────────────────────
@@ -139,49 +143,82 @@ export type CatalogRoutine = {
 };
 
 /**
- * Empuje / Tracción / Pierna, rotando. Cada rutina abre con el básico pesado en
- * rango bajo (que es cuando estás fresco y donde importa la técnica) y cierra
- * con aislamiento en rango alto.
+ * Torso / pierna, montado alrededor del fútbol (entreno martes, jueves y
+ * viernes; partido el domingo). Tres reglas:
+ *
+ * 1. **La pierna se junta con el fútbol, no se reparte.** Una sola sesión de
+ *    pierna, el martes por la mañana, doce horas antes del entreno: el día duro
+ *    se hace más duro y el resto de la semana queda limpio. Es cinco días antes
+ *    del partido, y el fútbol ya pone el volumen de pierna que falta.
+ * 2. **Fuerza, no fatiga.** En pierna, pocas repeticiones pesadas y lejos del
+ *    fallo (dos o tres en recámara). Los saltos van primero, frescos. El nórdico
+ *    y la Copenhague son el seguro de isquio y aductor de un central.
+ * 3. **La hipertrofia vive arriba.** Dos torsos completos, lunes y miércoles,
+ *    que no tocan las piernas. El jueves es opcional y solo core y brazos. El
+ *    viernes no hay gimnasio: es entreno por la noche y partido en dos días.
+ *
+ * Progresión doble: cuando cierras el extremo alto del rango en todas las
+ * series, sube el peso. Cada cinco semanas, una de descarga con la mitad de
+ * series.
  */
 export const ROUTINE_CATALOG: CatalogRoutine[] = [
   {
-    slug: "empuje",
-    name: "Empuje",
-    notes: "Pecho, hombro y tríceps. Abre con banca pesada y cierra con aislamiento.",
+    slug: "torso-a",
+    name: "Torso A",
+    notes:
+      "Lunes, el día después del partido. Prioridad empuje. Si llegas muy cargado, quita una serie a todo, pero no te saltes la sesión.",
     exercises: [
-      { slug: "press-banca", sets: 4, repsMin: 5, repsMax: 8 },
-      { slug: "press-militar", sets: 3, repsMin: 6, repsMax: 10 },
-      { slug: "press-inclinado-mancuernas", sets: 3, repsMin: 8, repsMax: 12 },
-      { slug: "fondos-paralelas", sets: 3, repsMin: 8, repsMax: 12 },
-      { slug: "elevaciones-laterales", sets: 3, repsMin: 12, repsMax: 15 },
-      { slug: "extension-polea-cuerda", sets: 3, repsMin: 10, repsMax: 15 },
-    ],
-  },
-  {
-    slug: "traccion",
-    name: "Tracción",
-    notes: "Espalda y bíceps. El peso muerto va primero por lo que exige.",
-    exercises: [
-      { slug: "peso-muerto", sets: 3, repsMin: 4, repsMax: 6 },
+      { slug: "press-banca", sets: 4, repsMin: 6, repsMax: 8 },
       { slug: "dominadas", sets: 4, repsMin: 6, repsMax: 10 },
-      { slug: "remo-barra", sets: 3, repsMin: 8, repsMax: 10 },
-      { slug: "remo-polea-baja", sets: 3, repsMin: 10, repsMax: 12 },
-      { slug: "face-pull", sets: 3, repsMin: 12, repsMax: 15 },
-      { slug: "curl-barra", sets: 3, repsMin: 8, repsMax: 12 },
-      { slug: "curl-martillo", sets: 3, repsMin: 10, repsMax: 12 },
+      { slug: "press-militar-mancuernas", sets: 3, repsMin: 8, repsMax: 10 },
+      { slug: "remo-mancuerna", sets: 3, repsMin: 10, repsMax: 12 },
+      { slug: "elevaciones-laterales", sets: 3, repsMin: 12, repsMax: 15 },
+      { slug: "extension-polea-cuerda", sets: 3, repsMin: 10, repsMax: 12 },
+      { slug: "curl-inclinado", sets: 3, repsMin: 10, repsMax: 12 },
     ],
   },
   {
-    slug: "pierna",
+    slug: "pierna-futbol",
     name: "Pierna",
-    notes: "Cuádriceps, femoral, glúteo y gemelo. La sesión más dura de la semana.",
+    notes:
+      "Martes por la mañana, con entreno a las 20:00. Saltos: 3 reps de máxima intención, bajando del cajón. Hexagonal y búlgaras con 2-3 reps en recámara, nunca al fallo. Búlgaras y Copenhague, reps por pierna.",
     exercises: [
-      { slug: "sentadilla", sets: 4, repsMin: 5, repsMax: 8 },
-      { slug: "peso-muerto-rumano", sets: 3, repsMin: 8, repsMax: 10 },
-      { slug: "prensa", sets: 3, repsMin: 10, repsMax: 12 },
-      { slug: "curl-femoral-tumbado", sets: 3, repsMin: 10, repsMax: 12 },
-      { slug: "gemelos-de-pie", sets: 4, repsMin: 12, repsMax: 15 },
+      { slug: "salto-cajon", sets: 4, repsMin: 3, repsMax: 3 },
+      { slug: "peso-muerto-hexagonal", sets: 4, repsMin: 4, repsMax: 6 },
+      { slug: "bulgaras", sets: 3, repsMin: 6, repsMax: 8 },
+      { slug: "hip-thrust", sets: 3, repsMin: 8, repsMax: 10 },
+      { slug: "curl-nordico", sets: 3, repsMin: 4, repsMax: 6 },
+      { slug: "gemelos-de-pie", sets: 3, repsMin: 10, repsMax: 15 },
+      { slug: "plancha-copenhague", sets: 2, repsMin: 6, repsMax: 10 },
+    ],
+  },
+  {
+    slug: "torso-b",
+    name: "Torso B",
+    notes: "Miércoles, sin fútbol. Prioridad tracción: espalda ancha para los duelos.",
+    exercises: [
+      { slug: "remo-barra", sets: 4, repsMin: 6, repsMax: 8 },
+      { slug: "press-inclinado-mancuernas", sets: 4, repsMin: 8, repsMax: 10 },
+      { slug: "jalon-agarre-neutro", sets: 3, repsMin: 10, repsMax: 12 },
+      { slug: "fondos-paralelas", sets: 3, repsMin: 8, repsMax: 12 },
+      { slug: "face-pull", sets: 3, repsMin: 12, repsMax: 15 },
+      { slug: "curl-barra", sets: 3, repsMin: 8, repsMax: 10 },
+      { slug: "extension-sobre-cabeza", sets: 3, repsMin: 10, repsMax: 12 },
+    ],
+  },
+  {
+    slug: "core-brazos",
+    name: "Core y brazos",
+    notes:
+      "Jueves, opcional, con entreno a las 21:15. Cero pierna. El core de un central trabaja contra la rotación y el empujón, no solo haciendo crunch. Plancha lateral en segundos por lado.",
+    exercises: [
+      { slug: "pallof-press", sets: 3, repsMin: 10, repsMax: 12 },
+      { slug: "rueda-abdominal", sets: 3, repsMin: 8, repsMax: 12 },
       { slug: "elevacion-piernas-colgado", sets: 3, repsMin: 10, repsMax: 15 },
+      { slug: "crunch-polea", sets: 3, repsMin: 10, repsMax: 15 },
+      { slug: "plancha-lateral", sets: 2, repsMin: 30, repsMax: 45 },
+      { slug: "curl-martillo", sets: 3, repsMin: 10, repsMax: 12 },
+      { slug: "elevaciones-laterales", sets: 3, repsMin: 15, repsMax: 20 },
     ],
   },
 ];

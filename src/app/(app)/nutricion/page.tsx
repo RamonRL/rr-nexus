@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { moduleByHref } from "@/components/nav-config";
-import { RoadmapPage } from "@/components/patterns/RoadmapPage";
+import { FoodSelector } from "@/components/nutricion/FoodSelector";
+import { ModuleHeader } from "@/components/patterns/ModuleHeader";
+import { getFoodPreferences } from "@/db/queries";
 
 const MODULE = moduleByHref("/nutricion");
 
@@ -9,17 +11,17 @@ export const metadata: Metadata = {
   description: MODULE.blurb,
 };
 
-export default function NutricionPage() {
+/**
+ * Primera pieza del módulo: la despensa. El plan semanal se construye sobre lo
+ * que se marque aquí, así que va antes que nada.
+ */
+export default async function NutricionPage() {
+  const prefs = await getFoodPreferences();
+
   return (
-    <RoadmapPage
-      item={MODULE}
-      planned={[
-        "Registrar las comidas del día sin pesar cada gramo",
-        "Recetas que repito, con sus macros ya calculados",
-        "Objetivo de proteína diaria, que es el único que fallo",
-        "Lista de la compra generada desde las recetas de la semana",
-        "Cruzar el peso de Salud con lo que comí las dos semanas antes",
-      ]}
-    />
+    <div className="flex flex-col gap-8">
+      <ModuleHeader item={MODULE} />
+      <FoodSelector initial={prefs} />
+    </div>
   );
 }

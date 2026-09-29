@@ -77,6 +77,21 @@ export const bodyMetrics = sqliteTable("body_metrics", {
   updatedAt: integer("updated_at").notNull().default(now),
 });
 
+/* ── Nutrición ───────────────────────────────────────────────────────────── */
+
+/**
+ * Qué alimentos entran en el plan y cuáles no. El catálogo vive en
+ * `src/lib/foods.ts`; aquí solo se guarda el veredicto, por slug. "Me da igual"
+ * es la ausencia de fila, así que volver a neutro es un borrado.
+ */
+export const FOOD_VERDICTS = ["si", "no"] as const;
+
+export const foodPreferences = sqliteTable("food_preferences", {
+  slug: text("slug").primaryKey(),
+  verdict: text("verdict", { enum: FOOD_VERDICTS }).notNull(),
+  updatedAt: integer("updated_at").notNull().default(now),
+});
+
 /* ── Gimnasio ──────────────────────────────────────────────────────────────
  *
  * El módulo más grande del sistema, y el único pensado para usarse con el móvil

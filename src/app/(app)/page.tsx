@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 import { HabitToggleList } from "@/components/habits/HabitToggleList";
+import { WeekPlan } from "@/components/WeekPlan";
 import { moduleByHref, moduleItems } from "@/components/nav-config";
 import {
   BridgeStrip,
@@ -21,6 +22,7 @@ import { euros, fetchFinanceSnapshot } from "@/lib/bridges/rr-finance";
 import { externalLinks } from "@/lib/bridges/links";
 import { APP_TAGLINE } from "@/lib/brand";
 import { longDate, today } from "@/lib/today";
+import { weekdayIndex } from "@/lib/week";
 import { cn } from "@/rr-design/components/cn";
 import { PageHeader } from "@/rr-design/components/PageHeader";
 import { Reveal } from "@/rr-design/components/Reveal";
@@ -105,6 +107,10 @@ export default async function PanelPage() {
           )}
         </div>
       </section>
+
+      <Reveal>
+        <WeekPlan todayIndex={weekdayIndex(day)} />
+      </Reveal>
 
       {/* ── Marcador de sistemas + columna del día ───────────────────────── */}
       <div className="grid gap-8 lg:grid-cols-[1.7fr_1fr]">

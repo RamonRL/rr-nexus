@@ -299,7 +299,7 @@ async function main() {
   const toPlate = (kg: number) => Math.round(kg / 1.25) * 1.25;
 
   const randGym = makeRandom(31337);
-  const rotation = ["empuje", "traccion", "pierna"] as const;
+  const rotation = ["torso-a", "pierna-futbol", "torso-b"] as const;
   // Lunes, martes, jueves, viernes. 0 = lunes.
   const trainingDays = [0, 1, 3, 4];
 

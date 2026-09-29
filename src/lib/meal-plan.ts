@@ -1,6 +1,10 @@
+import type { IsoDate } from "./metrics";
+import * as R from "./recipes";
+import { ing, type Ingredient, type Recipe } from "./recipes";
+import { weekdayIndex } from "./week";
+
 /**
- * El plan de comidas de la semana tipo, escrito a mano sobre la despensa
- * marcada en Nutrición y sobre el horario de `week.ts`.
+ * El plan de comidas: tres semanas (A, B y C) que se alternan solas.
  *
  * La idea que lo ordena: **la proteína no se mueve, los hidratos siguen a la
  * carga.** Unos 175 g de proteína todos los días (2 g/kg), repartidos en cuatro
@@ -8,12 +12,13 @@
  * y el propio partido, y bajan donde solo hay torso. Es recomposición: ganar
  * fuerza y músculo arriba sin coger el peso que frena al correr.
  *
- * Las cantidades van en medidas de cocina, sin báscula: piezas, lonchas,
- * cucharadas soperas y fracciones de paquete. Cada receta trae ya la cantidad
- * de una ración para la carga de su día.
+ * Se escribe en dos capas para no repetir lo que no cambia:
+ * - `FRAMES`: por día de la semana, la carga, el foco y las tomas con su hora.
+ *   Sale del horario de `week.ts` y es igual las tres semanas.
+ * - `WEEKS`: por semana y día, el plato de cada toma, en el mismo orden.
  *
- * Si no coincide con la despensa (se marcó algo nuevo como "no"), se reescribe
- * aquí: es texto para leer, no una fórmula.
+ * Todo está escrito a mano sobre la despensa marcada en Nutrición. Si se marca
+ * algo nuevo como "no", se reescribe aquí.
  */
 
 export type Load = "alta" | "media";
@@ -31,16 +36,6 @@ export const LOAD_GUIDE: Record<Load, { label: string; carbs: string; kcal: stri
   },
 };
 
-export type Ingredient = { qty: string; item: string };
-
-export type Recipe = {
-  name: string;
-  minutes: number;
-  ingredients: Ingredient[];
-  steps: string[];
-  tip?: string;
-};
-
 export type Meal = {
   slot: string;
   time: string;
@@ -48,6 +43,8 @@ export type Meal = {
   dish: string;
   /** Si tiene elaboración, el plato abre su receta. */
   recipe?: Recipe;
+  /** Lo que se compra para un plato sin receta. */
+  items?: Ingredient[];
   /** Alternativa para los días de oficina, cuando se come en la cantina. */
   cantina?: string;
   note?: string;
@@ -55,483 +52,95 @@ export type Meal = {
 
 export type DayPlan = { load: Load; focus: string; meals: Meal[] };
 
-/* ── Recetas ────────────────────────────────────────────────────────────── */
+type Slot = { slot: string; time: string; note?: string; lunch?: boolean };
+type Frame = { load: Load; focus: string; slots: Slot[] };
+type Dish = Pick<Meal, "dish" | "recipe" | "items" | "note">;
 
-const REVUELTO: Recipe = {
-  name: "Revuelto de jamón con tostadas",
-  minutes: 8,
-  ingredients: [
-    { qty: "3", item: "huevos" },
-    { qty: "3 lonchas", item: "jamón serrano" },
-    { qty: "2 rebanadas", item: "pan integral" },
-    { qty: "1 cucharadita", item: "aceite de oliva" },
-    { qty: "1 taza", item: "café con leche" },
-  ],
-  steps: [
-    "Pon el pan a tostar.",
-    "Corta el jamón en tiras y pásalo 30 segundos por la sartén con el aceite, a fuego medio.",
-    "Bate los huevos con una pizca de sal, échalos y remueve sin parar hasta que cuajen pero sigan jugosos, unos 2 minutos.",
-    "Sírvelo sobre las tostadas.",
-  ],
+const CANTINA: Record<Load, string> = {
+  alta: "De primero, un plato de pasta. De segundo, el plato entero de carne o pescado. Dos panecillos y fruta.",
+  media:
+    "De primero, crema o gazpacho. De segundo, carne o pescado con guarnición de patata o arroz. Un panecillo y yogur o fruta.",
 };
 
-const POLLO_CURRY: Recipe = {
-  name: "Pollo al curry con arroz y calabacín",
-  minutes: 25,
-  ingredients: [
-    { qty: "1 pechuga grande", item: "pollo (≈ 200 g)" },
-    { qty: "4 cucharadas colmadas", item: "arroz basmati (≈ 80 g crudo)" },
-    { qty: "½", item: "calabacín" },
-    { qty: "½", item: "cebolla" },
-    { qty: "3 cucharadas", item: "nata para cocinar" },
-    { qty: "1 cucharada", item: "curry en polvo" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-  ],
-  steps: [
-    "Cuece el arroz en el doble de su volumen de agua con sal, 12 minutos, y déjalo reposar tapado.",
-    "Mientras, corta el pollo en dados, la cebolla en juliana y el calabacín en medias lunas.",
-    "Sofríe la cebolla con el aceite 4 minutos. Añade el pollo y dóralo por fuera, 5 minutos.",
-    "Echa el calabacín y el curry, remueve un minuto y añade la nata con un chorrito de agua.",
-    "Deja que espese 5 minutos a fuego bajo y sirve con el arroz.",
-  ],
-  tip: "Haz doble y guarda la mitad: sirve de táper para otro día.",
-};
-
-const LOMO_PATATA: Recipe = {
-  name: "Lomo con patata al horno y zanahoria",
-  minutes: 35,
-  ingredients: [
-    { qty: "2 filetes gruesos", item: "lomo de cerdo (≈ 200 g)" },
-    { qty: "1 grande", item: "patata (≈ 250 g)" },
-    { qty: "1", item: "zanahoria" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-    { qty: "al gusto", item: "sal, pimentón y ajo en polvo" },
-  ],
-  steps: [
-    "Enciende el horno a 200 °C.",
-    "Corta la patata en gajos y la zanahoria en bastones. Mézclalos en la bandeja con el aceite, sal y pimentón.",
-    "Hornea 25 minutos, dándoles la vuelta a mitad.",
-    "En los últimos 5 minutos, haz el lomo a la plancha con sal y ajo en polvo, 2 minutos por cada lado.",
-  ],
-};
-
-const AVENA: Recipe = {
-  name: "Avena con whey, plátano y cacahuete",
-  minutes: 5,
-  ingredients: [
-    { qty: "8 cucharadas colmadas", item: "copos de avena (≈ 80 g)" },
-    { qty: "1 vaso y medio", item: "leche (≈ 300 ml)" },
-    { qty: "1 cazo", item: "whey" },
-    { qty: "1", item: "plátano" },
-    { qty: "1 cucharada", item: "crema de cacahuete" },
-  ],
-  steps: [
-    "Pon la avena con la leche en un bol grande y mételo al microondas 2 minutos, removiendo a mitad.",
-    "Deja que se enfríe un minuto y mezcla el whey (en caliente del todo se apelmaza).",
-    "Corta el plátano por encima y termina con la crema de cacahuete.",
-  ],
-  tip: "Si vas justo: deja la avena con la leche en la nevera la noche antes y se come fría.",
-};
-
-const BOLONESA: Recipe = {
-  name: "Pasta boloñesa",
-  minutes: 25,
-  ingredients: [
-    { qty: "¼ de paquete de 500 g", item: "pasta (≈ 120 g)" },
-    { qty: "½ bandeja de 400 g", item: "carne picada de ternera" },
-    { qty: "½", item: "cebolla" },
-    { qty: "1", item: "zanahoria" },
-    { qty: "5 cucharadas", item: "tomate frito" },
-    { qty: "2 cucharadas", item: "parmesano rallado" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-  ],
-  steps: [
-    "Pon a hervir agua con sal para la pasta.",
-    "Pica la cebolla y ralla la zanahoria. Sofríelas con el aceite 5 minutos.",
-    "Añade la carne, sube el fuego y desmenúzala con la cuchara hasta que pierda el rosa, 5 minutos.",
-    "Echa el tomate frito, sal y orégano, y deja a fuego bajo 10 minutos.",
-    "Cuece la pasta el tiempo del paquete, escúrrela y mézclala con la salsa. Parmesano por encima.",
-  ],
-  tip: "La salsa aguanta tres días en la nevera: con la otra media bandeja, tienes la del jueves.",
-};
-
-const ARROZ_SALTEADO: Recipe = {
-  name: "Arroz salteado con pollo y huevo",
-  minutes: 20,
-  ingredients: [
-    { qty: "5 cucharadas colmadas", item: "arroz blanco (≈ 100 g crudo)" },
-    { qty: "1 pechuga grande", item: "pollo (≈ 200 g)" },
-    { qty: "2", item: "huevos" },
-    { qty: "1", item: "zanahoria" },
-    { qty: "2 cucharadas", item: "salsa de soja" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-    { qty: "1", item: "yogur natural, de postre" },
-  ],
-  steps: [
-    "Cuece el arroz 12 minutos y escúrrelo. (Mejor aún: usa arroz cocido del día anterior, que se saltea sin pegarse.)",
-    "Corta el pollo en tiras y la zanahoria en dados pequeños.",
-    "En una sartén grande con el aceite, dora el pollo 5 minutos y apártalo a un lado.",
-    "Casca los huevos en el hueco libre y revuélvelos hasta que cuajen.",
-    "Añade el arroz y la zanahoria, echa la soja y saltea todo junto 3 minutos a fuego fuerte.",
-  ],
-  tip: "Después de entrenar entra rápido: si llegas con hambre, cuece el arroz antes de irte.",
-};
-
-const SALMON_HORNO: Recipe = {
-  name: "Salmón al horno con boniato y calabaza",
-  minutes: 35,
-  ingredients: [
-    { qty: "1 lomo de pescadería", item: "salmón (≈ 150 g)" },
-    { qty: "1 mediano", item: "boniato" },
-    { qty: "1 trozo del tamaño del boniato", item: "calabaza" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-    { qty: "al gusto", item: "sal, pimienta y eneldo o limón" },
-  ],
-  steps: [
-    "Enciende el horno a 200 °C.",
-    "Pela el boniato y la calabaza y córtalos en dados. A la bandeja con el aceite y sal, 20 minutos.",
-    "Pon el salmón en la misma bandeja con sal y pimienta, y hornea 12 minutos más.",
-  ],
-};
-
-const HAMBURGUESA_CREMA: Recipe = {
-  name: "Hamburguesa en plato con crema de calabacín",
-  minutes: 25,
-  ingredients: [
-    { qty: "2 de las de carnicería", item: "hamburguesas de ternera (≈ 200 g)" },
-    { qty: "1", item: "calabacín" },
-    { qty: "½", item: "cebolla" },
-    { qty: "1 porción", item: "queso fresco para la crema (o 1 quesito)" },
-    { qty: "1 mediana", item: "patata" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-  ],
-  steps: [
-    "Crema: sofríe la cebolla con el aceite 3 minutos, añade el calabacín en trozos y la patata pelada en dados.",
-    "Cubre justo con agua, sal, y cuece 15 minutos.",
-    "Tritúralo con el queso: queda cremoso sin necesidad de nata.",
-    "Mientras, haz las hamburguesas a la plancha, 3–4 minutos por lado.",
-  ],
-  tip: "La crema da para dos cenas: guarda la otra mitad para el domingo.",
-};
-
-const ARROZ_POLLO: Recipe = {
-  name: "Arroz con pollo, tipo paella rápida",
-  minutes: 30,
-  ingredients: [
-    { qty: "5 cucharadas colmadas", item: "arroz (≈ 100 g crudo)" },
-    { qty: "2", item: "muslos de pollo deshuesados, o 1 pechuga" },
-    { qty: "1", item: "zanahoria" },
-    { qty: "½", item: "cebolla" },
-    { qty: "2 cucharadas", item: "tomate frito" },
-    { qty: "1 pizca", item: "colorante o azafrán, y pimentón" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-  ],
-  steps: [
-    "Dora el pollo troceado con el aceite y sal en una sartén ancha, 5 minutos.",
-    "Añade la cebolla picada y la zanahoria en dados, 3 minutos más.",
-    "Echa el tomate, el pimentón y el colorante; remueve y añade el arroz.",
-    "Cubre con el triple de agua caliente que de arroz y cuece 17 minutos sin remover.",
-    "Reposa tapado 3 minutos.",
-  ],
-};
-
-const PASTA_ATUN: Recipe = {
-  name: "Pasta con atún, tomate y mozzarella",
-  minutes: 15,
-  ingredients: [
-    { qty: "¼ de paquete de 500 g", item: "pasta (≈ 120 g)" },
-    { qty: "2 latas pequeñas", item: "atún al natural" },
-    { qty: "5 cucharadas", item: "tomate frito" },
-    { qty: "½ bola", item: "mozzarella" },
-  ],
-  steps: [
-    "Cuece la pasta el tiempo del paquete.",
-    "Escúrrela y, en la misma olla, mézclala con el tomate y el atún escurrido.",
-    "Trocea la mozzarella por encima y tapa un minuto para que se funda.",
-  ],
-  tip: "Poca grasa a propósito: a las 21:15 tienes que correr.",
-};
-
-const TORTILLA_QUESO: Recipe = {
-  name: "Tortilla francesa con queso",
-  minutes: 6,
-  ingredients: [
-    { qty: "3", item: "huevos" },
-    { qty: "1 loncha gruesa", item: "queso curado, o 2 de mozzarella" },
-    { qty: "2 rebanadas", item: "pan" },
-    { qty: "1 cucharadita", item: "aceite de oliva" },
-    { qty: "1", item: "plátano" },
-  ],
-  steps: [
-    "Bate los huevos con sal.",
-    "Calienta el aceite en una sartén pequeña a fuego medio y echa el huevo.",
-    "Cuando cuaje la base, pon el queso en una mitad, dobla y dale 30 segundos más.",
-  ],
-};
-
-const LENTEJAS: Recipe = {
-  name: "Lentejas estofadas con lomo",
-  minutes: 20,
-  ingredients: [
-    { qty: "1 bote de 400 g", item: "lentejas cocidas" },
-    { qty: "1", item: "zanahoria" },
-    { qty: "½", item: "cebolla" },
-    { qty: "1 diente", item: "ajo" },
-    { qty: "2 cucharadas", item: "tomate frito" },
-    { qty: "1 cucharadita", item: "pimentón" },
-    { qty: "1 filete", item: "lomo de cerdo, a la plancha aparte" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-  ],
-  steps: [
-    "Pica la cebolla, el ajo y la zanahoria, y sofríelos con el aceite 5 minutos.",
-    "Añade el pimentón (fuera del fuego, que se quema) y el tomate.",
-    "Echa las lentejas lavadas y un vaso de agua. Cuece 10 minutos a fuego bajo.",
-    "Haz el filete a la plancha mientras tanto.",
-  ],
-  tip: "Con bote de legumbre cocida se tarda veinte minutos, no dos horas.",
-};
-
-const WRAPS: Recipe = {
-  name: "Wraps de pollo con queso",
-  minutes: 15,
-  ingredients: [
-    { qty: "3", item: "tortillas de trigo" },
-    { qty: "1 pechuga grande", item: "pollo (≈ 200 g)" },
-    { qty: "3 lonchas", item: "queso" },
-    { qty: "1", item: "tomate" },
-    { qty: "1 cucharada", item: "mayonesa o alioli" },
-    { qty: "al gusto", item: "especias (pimentón, comino)" },
-  ],
-  steps: [
-    "Corta el pollo en tiras, sazónalo con las especias y hazlo a la plancha, 6 minutos.",
-    "Calienta las tortillas 20 segundos en la sartén.",
-    "Rellena con el pollo, el queso, el tomate en rodajas y la salsa, y enrolla.",
-  ],
-};
-
-const TORTITAS: Recipe = {
-  name: "Tortitas de avena",
-  minutes: 15,
-  ingredients: [
-    { qty: "6 cucharadas colmadas", item: "copos de avena (≈ 60 g)" },
-    { qty: "2", item: "huevos" },
-    { qty: "1", item: "plátano maduro" },
-    { qty: "½ vaso", item: "leche" },
-    { qty: "2 cucharadas", item: "miel" },
-    { qty: "1 pieza", item: "fruta: melocotón, piña o melón" },
-  ],
-  steps: [
-    "Tritura la avena, los huevos, el plátano y la leche hasta que quede una masa lisa.",
-    "Calienta una sartén antiadherente a fuego medio con una gota de aceite.",
-    "Echa un cazo de masa; cuando salgan burbujas arriba (1–2 minutos), dale la vuelta.",
-    "Sirve con la miel y la fruta troceada.",
-  ],
-};
-
-const CREMA_CALABAZA: Recipe = {
-  name: "Merluza con crema de calabaza",
-  minutes: 30,
-  ingredients: [
-    { qty: "1 trozo grande", item: "calabaza (≈ ¼ de una mediana)" },
-    { qty: "1", item: "zanahoria" },
-    { qty: "½", item: "cebolla" },
-    { qty: "1 porción", item: "queso fresco o 1 quesito" },
-    { qty: "2 lomos", item: "merluza (≈ 200 g)" },
-    { qty: "1 cucharada", item: "aceite de oliva" },
-  ],
-  steps: [
-    "Sofríe la cebolla 3 minutos, añade la calabaza y la zanahoria peladas en trozos.",
-    "Cubre justo con agua, sal, y cuece 15 minutos. Tritura con el queso.",
-    "Haz la merluza a la plancha con sal, 3 minutos por lado.",
-  ],
-  tip: "Si queda crema del miércoles, úsala y solo haces el pescado.",
-};
-
-/* ── La semana ──────────────────────────────────────────────────────────── */
-
-/** Plátano y café antes del gimnasio: igual los cuatro días que se va. */
-const PRE_GYM: Meal = {
+const GYM: Slot = {
   slot: "Antes del gym",
   time: "06:30",
-  dish: "Café y un plátano",
   note: "Creatina, 5 g (una cucharadita rasa), en el desayuno: todos los días.",
 };
 
-const CANTINA_ALTA =
-  "De primero, un plato de pasta. De segundo, el plato entero de carne o pescado. Dos panecillos y fruta.";
-const CANTINA_MEDIA =
-  "De primero, crema o gazpacho. De segundo, carne o pescado con guarnición de patata o arroz. Un panecillo y yogur o fruta.";
+/* ── La estructura de cada día ────────────────────────────────────────────── */
 
-/** Índice 0 = lunes, como `WEEK`. */
-export const MEAL_PLAN: DayPlan[] = [
+const FRAMES: Frame[] = [
   {
     load: "media",
     focus: "Recuperar el partido. Proteína alta y el hidrato justo.",
-    meals: [
-      PRE_GYM,
-      { slot: "Desayuno", time: "08:00", dish: "Revuelto de 3 huevos con jamón y 2 tostadas", recipe: REVUELTO },
-      { slot: "Media mañana", time: "11:00", dish: "1 yogur griego, 5 nueces y 1 pera" },
-      {
-        slot: "Comida",
-        time: "14:00",
-        dish: "Pollo al curry con arroz basmati y calabacín",
-        recipe: POLLO_CURRY,
-        cantina: CANTINA_MEDIA,
-      },
-      {
-        slot: "Merienda",
-        time: "17:30",
-        dish: "1 tostada con ½ tarrina de queso batido y un hilo de miel, y 1 manzana",
-      },
-      {
-        slot: "Cena",
-        time: "19:30",
-        dish: "Lomo con patata al horno y zanahoria",
-        recipe: LOMO_PATATA,
-        note: "Antes del combo, o a la vuelta si se alarga.",
-      },
+    slots: [
+      GYM,
+      { slot: "Desayuno", time: "08:00" },
+      { slot: "Media mañana", time: "11:00" },
+      { slot: "Comida", time: "14:00", lunch: true },
+      { slot: "Merienda", time: "17:30" },
+      { slot: "Cena", time: "19:30", note: "Antes del combo, o a la vuelta si se alarga." },
     ],
   },
   {
     load: "alta",
     focus: "Pierna por la mañana, entreno a las 20:00. El día más exigente.",
-    meals: [
-      PRE_GYM,
-      { slot: "Desayuno", time: "08:00", dish: "Avena con whey, plátano y crema de cacahuete", recipe: AVENA },
-      { slot: "Media mañana", time: "11:00", dish: "Bocadillo de ⅓ de barra con 4 lonchas de pavo" },
-      {
-        slot: "Comida",
-        time: "14:00",
-        dish: "Pasta boloñesa con parmesano",
-        recipe: BOLONESA,
-        cantina: CANTINA_ALTA,
-      },
-      {
-        slot: "Pre-entreno",
-        time: "17:30",
-        dish: "Bocadillo de ⅓ de barra con 4 lonchas de jamón cocido, y 1 plátano",
-        note: "Poca grasa y poca fibra: que esté digerido a las 20:00.",
-      },
-      {
-        slot: "Cena",
-        time: "21:45",
-        dish: "Arroz salteado con pollo y huevo. 1 yogur de postre",
-        recipe: ARROZ_SALTEADO,
-        note: "Es la comida que más recupera de la semana: no la recortes.",
-      },
+    slots: [
+      GYM,
+      { slot: "Desayuno", time: "08:00" },
+      { slot: "Media mañana", time: "11:00" },
+      { slot: "Comida", time: "14:00", lunch: true },
+      { slot: "Pre-entreno", time: "17:30", note: "Poca grasa y poca fibra: que esté digerido a las 20:00." },
+      { slot: "Cena", time: "21:45", note: "Es la comida que más recupera de la semana: no la recortes." },
     ],
   },
   {
     load: "media",
     focus: "Torso y descanso de fútbol.",
-    meals: [
-      PRE_GYM,
-      {
-        slot: "Desayuno",
-        time: "08:00",
-        dish: "1 yogur griego con 3 cucharadas de cereales y 10 almendras, y 2 tostadas con 3 lonchas de pavo",
-      },
-      { slot: "Media mañana", time: "11:00", dish: "1 melocotón y 12 anacardos" },
-      {
-        slot: "Comida",
-        time: "14:00",
-        dish: "Salmón al horno con boniato y calabaza",
-        recipe: SALMON_HORNO,
-        cantina: CANTINA_MEDIA,
-      },
-      {
-        slot: "Merienda",
-        time: "17:30",
-        dish: "1 barrita de proteína y 1 mandarina",
-        note: "A la salida del piano.",
-      },
-      {
-        slot: "Cena",
-        time: "21:00",
-        dish: "Hamburguesa en plato con crema de calabacín",
-        recipe: HAMBURGUESA_CREMA,
-      },
+    slots: [
+      GYM,
+      { slot: "Desayuno", time: "08:00" },
+      { slot: "Media mañana", time: "11:00" },
+      { slot: "Comida", time: "14:00", lunch: true },
+      { slot: "Merienda", time: "17:30", note: "A la salida del piano." },
+      { slot: "Cena", time: "21:00" },
     ],
   },
   {
     load: "alta",
     focus: "Entreno tarde, a las 21:15: se cena antes y se recupera después.",
-    meals: [
-      { ...PRE_GYM, note: "Solo si vas al Core y brazos. Si no, desayuna directamente." },
-      {
-        slot: "Desayuno",
-        time: "08:00",
-        dish: "1 bagel con 2 cucharadas de queso de untar y 1 sobre de salmón ahumado (100 g), y 1 yogur griego",
-      },
-      {
-        slot: "Media mañana",
-        time: "11:00",
-        dish: "Sándwich de 2 rebanadas de pan de molde, 3 lonchas de pavo y 1 porción de queso fresco",
-      },
-      {
-        slot: "Comida",
-        time: "14:00",
-        dish: "Arroz con pollo, tipo paella rápida",
-        recipe: ARROZ_POLLO,
-        cantina: CANTINA_ALTA,
-      },
-      {
-        slot: "Merienda",
-        time: "17:30",
-        dish: "Sándwich mixto (2 rebanadas, 2 lonchas de jamón cocido, 2 de queso) y 1 pera",
-      },
-      {
-        slot: "Cena temprana",
-        time: "19:15",
-        dish: "Pasta con atún, tomate y mozzarella",
-        recipe: PASTA_ATUN,
-        note: "Dos horas antes del entreno: hidrato de sobra, poca grasa.",
-      },
-      {
-        slot: "Post-entreno",
-        time: "22:45",
-        dish: "Batido de 1 vaso de leche, 1 cazo de whey y 1 plátano",
-        note: "Ligero para poder dormir, pero no te acuestes sin él.",
-      },
+    slots: [
+      { ...GYM, note: "Solo si vas al Core y brazos. Si no, desayuna directamente." },
+      { slot: "Desayuno", time: "08:00" },
+      { slot: "Media mañana", time: "11:00" },
+      { slot: "Comida", time: "14:00", lunch: true },
+      { slot: "Merienda", time: "17:30" },
+      { slot: "Cena temprana", time: "19:15", note: "Dos horas antes del entreno: hidrato de sobra, poca grasa." },
+      { slot: "Post-entreno", time: "22:45", note: "Ligero para poder dormir, pero no te acuestes sin él." },
     ],
   },
   {
     load: "alta",
     focus: "Sin gimnasio. Entreno a las 20:00, partido en dos días.",
-    meals: [
-      { slot: "Desayuno", time: "07:45", dish: "Tortilla francesa de 3 huevos con queso, 2 tostadas y 1 plátano", recipe: TORTILLA_QUESO },
-      { slot: "Media mañana", time: "11:00", dish: "1 yogur griego con 1 cucharada de miel y 15 pistachos" },
-      {
-        slot: "Comida",
-        time: "14:00",
-        dish: "Lentejas estofadas con un filete de lomo",
-        recipe: LENTEJAS,
-        cantina: "De primero, pasta o legumbre. De segundo, pescado. Dos panecillos y fruta.",
-      },
-      {
-        slot: "Pre-entreno",
-        time: "17:30",
-        dish: "4 tortitas de arroz con 1 cucharada de crema de cacahuete y miel, y 1 yogur",
-      },
-      { slot: "Cena", time: "21:45", dish: "Wraps de pollo con queso, y fruta", recipe: WRAPS },
+    slots: [
+      { slot: "Desayuno", time: "07:45" },
+      { slot: "Media mañana", time: "11:00" },
+      { slot: "Comida", time: "14:00", lunch: true },
+      { slot: "Pre-entreno", time: "17:30", note: "Poca grasa y poca fibra: que esté digerido a las 20:00." },
+      { slot: "Cena", time: "21:45" },
     ],
   },
   {
     load: "alta",
     focus: "Víspera del partido: cargar hidrato con comida conocida. Nada nuevo, nada pesado.",
-    meals: [
-      { slot: "Desayuno", time: "10:00", dish: "Tortitas de avena con miel y fruta, y café con leche", recipe: TORTITAS },
-      {
-        slot: "Comida",
-        time: "14:30",
-        dish: "Un plato grande de arroz o pasta con proteína",
-        note: "Paella, pasta al pesto con pollo… lo que haya, con base de hidrato.",
-      },
-      { slot: "Merienda", time: "18:00", dish: "2 tostadas con mermelada y 1 yogur" },
+    slots: [
+      { slot: "Desayuno", time: "10:00" },
+      { slot: "Comida", time: "14:30" },
+      { slot: "Merienda", time: "18:00" },
       {
         slot: "Cena",
         time: "21:00",
-        dish: "Arroz blanco o pasta con pollo, pavo o pescado blanco",
         note: "Sin legumbre, sin fritos, sin cubata. Si el partido es hoy a las 18:00, esto va el viernes.",
       },
     ],
@@ -539,30 +148,372 @@ export const MEAL_PLAN: DayPlan[] = [
   {
     load: "alta",
     focus: "Partido a las 12:00. Llegar lleno de glucógeno y rellenarlo después.",
-    meals: [
-      {
-        slot: "Desayuno",
-        time: "09:00",
-        dish: "4 tostadas de pan blanco con miel o mermelada, 2 huevos a la plancha y café",
-        note: "Tres horas antes. El café también es la cafeína del partido.",
-      },
-      {
-        slot: "Antes del partido",
-        time: "11:00",
-        dish: "1 plátano o un puñado de gominolas",
-        note: "En el descanso, media botella de isotónica o gominolas.",
-      },
+    slots: [
+      { slot: "Desayuno", time: "09:00", note: "Tres horas antes. El café también es la cafeína del partido." },
+      { slot: "Antes del partido", time: "11:00", note: "En el descanso, media botella de isotónica o gominolas." },
       {
         slot: "Comida",
         time: "14:00",
-        dish: "Comida libre con base de hidrato y proteína",
-        note: "Paella, cocido, lasaña, pasta… Es el mejor momento de la semana para lo que te apetezca.",
+        note: "Es el mejor momento de la semana para lo que te apetezca.",
       },
-      { slot: "Merienda", time: "18:00", dish: "1 yogur griego con 1 pieza de fruta y 10 almendras" },
-      { slot: "Cena", time: "21:00", dish: "Merluza con crema de calabaza", recipe: CREMA_CALABAZA },
+      { slot: "Merienda", time: "18:00" },
+      { slot: "Cena", time: "21:00" },
     ],
   },
 ];
+
+/* ── Tomas que se repiten ─────────────────────────────────────────────────── */
+
+const cafePlatano: Dish = {
+  dish: "Café y un plátano",
+  items: [ing("1", "plátano", "platano", 1), ing("1", "café", "cafe"), ing("5 g", "creatina", "creatina")],
+};
+
+const simple = (dish: string, ...items: Ingredient[]): Dish => ({ dish, items });
+
+const yogurNuecesPera = simple(
+  "1 yogur griego, 5 nueces y 1 pera",
+  ing("1", "yogur griego", "yogur-griego", 1),
+  ing("5", "nueces", "nueces", 20),
+  ing("1", "pera", "pera", 1),
+);
+const bocadilloPavo = simple(
+  "Bocadillo de ⅓ de barra con 4 lonchas de pavo",
+  ing("⅓", "barra", "barra", 1),
+  ing("4", "lonchas de pavo", "pavo-fiambre", 4),
+);
+const preBocadillo = simple(
+  "Bocadillo de ⅓ de barra con 4 lonchas de jamón cocido, y 1 plátano",
+  ing("⅓", "barra", "barra", 1),
+  ing("4", "lonchas de jamón cocido", "jamon-cocido", 4),
+  ing("1", "plátano", "platano", 1),
+);
+const preTortitas = simple(
+  "4 tortitas de arroz con 1 cucharada de crema de cacahuete y miel, y 1 yogur",
+  ing("4", "tortitas de arroz", "tortitas-arroz", 4),
+  ing("1 cucharada", "crema de cacahuete", "crema-cacahuete", 15),
+  ing("1 hilo", "miel", "miel"),
+  ing("1", "yogur natural", "yogur-natural", 1),
+);
+const batido = simple(
+  "Batido de 1 vaso de leche, 1 cazo de whey y 1 plátano",
+  ing("1 vaso", "leche", "leche", 200),
+  ing("1 cazo", "whey", "whey"),
+  ing("1", "plátano", "platano", 1),
+);
+const barritaMandarina = simple(
+  "1 barrita de proteína y 1 mandarina",
+  ing("1", "barrita de proteína", "barrita", 1),
+  ing("1", "mandarina", "mandarina", 1),
+);
+const sandwichMixto = simple(
+  "Sándwich mixto (2 rebanadas, 2 lonchas de jamón cocido, 2 de queso) y 1 pera",
+  ing("2", "rebanadas de pan de molde", "pan-molde", 2),
+  ing("2", "lonchas de jamón cocido", "jamon-cocido", 2),
+  ing("2", "lonchas de queso", "queso-lonchas", 2),
+  ing("1", "pera", "pera", 1),
+);
+const yogurMielPistachos = simple(
+  "1 yogur griego con 1 cucharada de miel y 15 pistachos",
+  ing("1", "yogur griego", "yogur-griego", 1),
+  ing("1 cucharada", "miel", "miel"),
+  ing("15", "pistachos", "pistachos", 10),
+);
+const tostadasMermelada = simple(
+  "2 tostadas con mermelada y 1 yogur",
+  ing("2", "rebanadas de pan de molde", "pan-molde", 2),
+  ing("", "mermelada", "mermelada"),
+  ing("1", "yogur natural", "yogur-natural", 1),
+);
+const desayunoPartido = simple(
+  "4 tostadas de pan blanco con miel o mermelada, 2 huevos a la plancha y café",
+  ing("4", "rebanadas de pan de molde", "pan-molde", 4),
+  ing("2", "huevos", "huevos", 2),
+  ing("", "miel", "miel"),
+);
+const antesPartido = simple(
+  "1 plátano o un puñado de gominolas",
+  ing("1", "plátano", "platano", 1),
+  ing("1", "isotónica para el descanso", "isotonica", 1),
+  ing("", "gominolas", "gominolas"),
+);
+const yogurFrutaAlmendras = simple(
+  "1 yogur griego con 1 pieza de fruta y 10 almendras",
+  ing("1", "yogur griego", "yogur-griego", 1),
+  ing("1", "fruta", "fruta", 1),
+  ing("10", "almendras", "almendras", 12),
+);
+const tostadaQuesoBatido = simple(
+  "1 tostada con ½ tarrina de queso batido y un hilo de miel, y 1 manzana",
+  ing("1", "rebanada de pan integral", "pan-integral", 1),
+  ing("½ tarrina", "queso batido", "queso-batido", 150),
+  ing("1", "manzana", "manzana", 1),
+);
+
+/** Las referencias del finde: un tipo de plato, no una receta. No entran en la compra. */
+const cargaSabado: Dish = {
+  dish: "Un plato grande de arroz o pasta con proteína",
+  note: "Paella, pasta al pesto con pollo… lo que haya, con base de hidrato.",
+};
+const cenaSabado: Dish = { dish: "Arroz blanco o pasta con pollo, pavo o pescado blanco" };
+const comidaLibre: Dish = { dish: "Comida libre con base de hidrato y proteína: paella, cocido, lasaña, pasta…" };
+
+/* ── Las tres semanas ─────────────────────────────────────────────────────── */
+
+const WEEKS: Dish[][][] = [
+  // ── Semana A ─────────────────────────────────────────────────────────────
+  [
+    [
+      cafePlatano,
+      { dish: "Revuelto de 3 huevos con jamón y 2 tostadas", recipe: R.REVUELTO_JAMON },
+      yogurNuecesPera,
+      { dish: "Pollo al curry con arroz basmati y calabacín", recipe: R.POLLO_CURRY },
+      tostadaQuesoBatido,
+      { dish: "Lomo con patata al horno y zanahoria", recipe: R.LOMO_PATATA },
+    ],
+    [
+      cafePlatano,
+      { dish: "Avena con whey, plátano y crema de cacahuete", recipe: R.AVENA_WHEY },
+      bocadilloPavo,
+      { dish: "Pasta boloñesa con parmesano", recipe: R.BOLONESA },
+      preBocadillo,
+      { dish: "Arroz salteado con pollo y huevo. 1 yogur de postre", recipe: R.ARROZ_SALTEADO },
+    ],
+    [
+      cafePlatano,
+      simple(
+        "1 yogur griego con 3 cucharadas de cereales y 10 almendras, y 2 tostadas con 3 lonchas de pavo",
+        ing("1", "yogur griego", "yogur-griego", 1),
+        ing("3 cucharadas", "cereales", "cereales", 30),
+        ing("10", "almendras", "almendras", 12),
+        ing("2", "rebanadas de pan integral", "pan-integral", 2),
+        ing("3", "lonchas de pavo", "pavo-fiambre", 3),
+      ),
+      simple("1 melocotón y 12 anacardos", ing("1", "melocotón", "melocoton", 1), ing("12", "anacardos", "anacardos", 18)),
+      { dish: "Salmón al horno con boniato y calabaza", recipe: R.SALMON_BONIATO },
+      barritaMandarina,
+      { dish: "Hamburguesa en plato con crema de calabacín", recipe: R.HAMBURGUESA_CREMA },
+    ],
+    [
+      cafePlatano,
+      simple(
+        "1 bagel con 2 cucharadas de queso de untar y 1 sobre de salmón ahumado, y 1 yogur griego",
+        ing("1", "bagel", "bagel", 1),
+        ing("2 cucharadas", "queso de untar", "queso-untar", 30),
+        ing("1 sobre", "salmón ahumado", "salmon-ahumado", 100),
+        ing("1", "yogur griego", "yogur-griego", 1),
+      ),
+      simple(
+        "Sándwich de 2 rebanadas de pan de molde, 3 lonchas de pavo y 1 porción de queso fresco",
+        ing("2", "rebanadas de pan de molde", "pan-molde", 2),
+        ing("3", "lonchas de pavo", "pavo-fiambre", 3),
+        ing("1", "porción de queso fresco", "queso-fresco", 1),
+      ),
+      { dish: "Arroz con pollo, tipo paella rápida", recipe: R.ARROZ_POLLO },
+      sandwichMixto,
+      { dish: "Pasta con atún, tomate y mozzarella", recipe: R.PASTA_ATUN },
+      batido,
+    ],
+    [
+      { dish: "Tortilla francesa de 3 huevos con queso, 2 tostadas y 1 plátano", recipe: R.TORTILLA_QUESO },
+      yogurMielPistachos,
+      { dish: "Lentejas estofadas con un filete de lomo", recipe: R.LENTEJAS },
+      preTortitas,
+      { dish: "Wraps de pollo con queso, y fruta", recipe: R.WRAPS_POLLO },
+    ],
+    [
+      { dish: "Tortitas de avena con miel y fruta, y café con leche", recipe: R.TORTITAS_AVENA },
+      cargaSabado,
+      tostadasMermelada,
+      cenaSabado,
+    ],
+    [
+      desayunoPartido,
+      antesPartido,
+      comidaLibre,
+      yogurFrutaAlmendras,
+      { dish: "Merluza con crema de calabaza", recipe: R.MERLUZA_CALABAZA },
+    ],
+  ],
+
+  // ── Semana B ─────────────────────────────────────────────────────────────
+  [
+    [
+      cafePlatano,
+      { dish: "Huevos a la plancha con bacon y 2 tostadas", recipe: R.HUEVOS_BACON },
+      simple("1 yogur griego y 1 manzana", ing("1", "yogur griego", "yogur-griego", 1), ing("1", "manzana", "manzana", 1)),
+      { dish: "Pavo al ajillo con cuscús y calabacín", recipe: R.PAVO_CUSCUS },
+      yogurMielPistachos,
+      { dish: "Bacalao al horno con patata panadera", recipe: R.BACALAO_PANADERA },
+    ],
+    [
+      cafePlatano,
+      { dish: "Bol de 2 yogures griegos con avena, whey y plátano", recipe: R.BOL_YOGUR },
+      bocadilloPavo,
+      { dish: "Macarrones con pollo, tomate y queso", recipe: R.MACARRONES_POLLO },
+      preBocadillo,
+      { dish: "Arroz a la cubana con lomo", recipe: R.ARROZ_CUBANA },
+    ],
+    [
+      cafePlatano,
+      simple(
+        "4 tortitas de arroz con crema de cacahuete, y batido de leche con whey",
+        ing("4", "tortitas de arroz", "tortitas-arroz", 4),
+        ing("1 cucharada", "crema de cacahuete", "crema-cacahuete", 15),
+        ing("1 vaso", "leche", "leche", 200),
+        ing("1 cazo", "whey", "whey"),
+      ),
+      simple("1 pera y 10 almendras", ing("1", "pera", "pera", 1), ing("10", "almendras", "almendras", 12)),
+      { dish: "Solomillo con puré de patata y zanahoria", recipe: R.SOLOMILLO_PURE },
+      barritaMandarina,
+      { dish: "Tortilla de jamón con crema de zanahoria", recipe: R.TORTILLA_JAMON_CREMA },
+    ],
+    [
+      cafePlatano,
+      simple(
+        "2 tostadas con queso batido y 3 lonchas de jamón serrano, y 1 plátano",
+        ing("2", "rebanadas de pan integral", "pan-integral", 2),
+        ing("3 cucharadas", "queso batido", "queso-batido", 100),
+        ing("3", "lonchas de jamón serrano", "jamon-serrano", 3),
+        ing("1", "plátano", "platano", 1),
+      ),
+      simple(
+        "1 yogur griego con 3 cucharadas de cereales",
+        ing("1", "yogur griego", "yogur-griego", 1),
+        ing("3 cucharadas", "cereales", "cereales", 30),
+      ),
+      { dish: "Garbanzos salteados con pollo y pimentón", recipe: R.GARBANZOS_POLLO },
+      sandwichMixto,
+      { dish: "Ñoquis al pesto con pollo", recipe: R.NOQUIS_PESTO },
+      batido,
+    ],
+    [
+      simple(
+        "Bocadillo de ⅓ de barra con tortilla francesa de 2 huevos, y 1 plátano",
+        ing("⅓", "barra", "barra", 1),
+        ing("2", "huevos", "huevos", 2),
+        ing("1", "plátano", "platano", 1),
+      ),
+      yogurNuecesPera,
+      { dish: "Dorada al horno con patatas", recipe: R.DORADA_PATATAS },
+      preTortitas,
+      { dish: "Hamburguesa casera con patatas al horno", recipe: R.BURGER_CASERA },
+    ],
+    [
+      { dish: "Tortitas de avena con miel y fruta, y café con leche", recipe: R.TORTITAS_AVENA },
+      cargaSabado,
+      tostadasMermelada,
+      cenaSabado,
+    ],
+    [
+      desayunoPartido,
+      antesPartido,
+      comidaLibre,
+      yogurFrutaAlmendras,
+      { dish: "Salmón a la plancha con crema de zanahoria", recipe: R.SALMON_CREMA },
+    ],
+  ],
+
+  // ── Semana C ─────────────────────────────────────────────────────────────
+  [
+    [
+      cafePlatano,
+      { dish: "Revuelto de 3 huevos con jamón y 2 tostadas", recipe: R.REVUELTO_JAMON },
+      simple("1 yogur griego y 1 melocotón", ing("1", "yogur griego", "yogur-griego", 1), ing("1", "melocotón", "melocoton", 1)),
+      { dish: "Ternera salteada con soja y arroz", recipe: R.TERNERA_SOJA },
+      tostadaQuesoBatido,
+      { dish: "Merluza en salsa de tomate con patata", recipe: R.MERLUZA_TOMATE },
+    ],
+    [
+      cafePlatano,
+      { dish: "Avena de la noche anterior con yogur, whey y fruta", recipe: R.OVERNIGHT },
+      bocadilloPavo,
+      { dish: "Pasta al pesto con pollo", recipe: R.PASTA_PESTO },
+      preBocadillo,
+      { dish: "Bol de arroz, ternera y alubias", recipe: R.BURRITO_BOWL },
+    ],
+    [
+      cafePlatano,
+      simple(
+        "Bol de leche con 5 cucharadas de cereales y 1 cazo de whey, y 1 plátano",
+        ing("1 vaso", "leche", "leche", 250),
+        ing("5 cucharadas", "cereales", "cereales", 50),
+        ing("1 cazo", "whey", "whey"),
+        ing("1", "plátano", "platano", 1),
+      ),
+      simple("1 manzana y 12 anacardos", ing("1", "manzana", "manzana", 1), ing("12", "anacardos", "anacardos", 18)),
+      { dish: "Dorada con boniato asado", recipe: R.DORADA_BONIATO },
+      barritaMandarina,
+      { dish: "Muslos de pollo al horno con calabaza", recipe: R.MUSLOS_CALABAZA },
+    ],
+    [
+      cafePlatano,
+      simple(
+        "1 bagel con 3 lonchas de pavo y 2 de queso, y 1 yogur griego",
+        ing("1", "bagel", "bagel", 1),
+        ing("3", "lonchas de pavo", "pavo-fiambre", 3),
+        ing("2", "lonchas de queso", "queso-lonchas", 2),
+        ing("1", "yogur griego", "yogur-griego", 1),
+      ),
+      yogurMielPistachos,
+      { dish: "Fideos de arroz salteados con ternera", recipe: R.WOK_FIDEOS },
+      sandwichMixto,
+      { dish: "Cuscús con pollo y calabacín", recipe: R.CUSCUS_POLLO },
+      batido,
+    ],
+    [
+      { dish: "Tortilla francesa de 3 huevos con queso, 2 tostadas y 1 plátano", recipe: R.TORTILLA_QUESO },
+      simple("1 yogur griego y 1 pera", ing("1", "yogur griego", "yogur-griego", 1), ing("1", "pera", "pera", 1)),
+      { dish: "Curry de garbanzos y pollo con arroz", recipe: R.CURRY_GARBANZOS },
+      preTortitas,
+      { dish: "Pizza rápida en tortilla de trigo", recipe: R.PIZZA_TORTILLA },
+    ],
+    [
+      { dish: "Tortitas de avena con miel y fruta, y café con leche", recipe: R.TORTITAS_AVENA },
+      cargaSabado,
+      tostadasMermelada,
+      cenaSabado,
+    ],
+    [
+      desayunoPartido,
+      antesPartido,
+      comidaLibre,
+      yogurFrutaAlmendras,
+      { dish: "Lubina a la plancha con patata y zanahoria", recipe: R.LUBINA_PATATA },
+    ],
+  ],
+];
+
+export const WEEK_LABELS = ["A", "B", "C"] as const;
+
+/** Cada semana del ciclo, día a día, con los platos puestos sobre su estructura. */
+export const MEAL_PLANS: DayPlan[][] = WEEKS.map((week) =>
+  FRAMES.map((frame, d) => ({
+    load: frame.load,
+    focus: frame.focus,
+    meals: frame.slots.map((s, i) => {
+      const dish = week[d][i];
+      return {
+        slot: s.slot,
+        time: s.time,
+        ...dish,
+        note: dish.note ?? s.note,
+        cantina: s.lunch ? CANTINA[frame.load] : undefined,
+      };
+    }),
+  })),
+);
+
+/** El lunes con el que arranca la semana A. Las demás se cuentan desde aquí. */
+const CYCLE_START: IsoDate = "2026-09-28";
+
+/** Qué semana del ciclo (0 = A) toca en una fecha. */
+export function cycleWeek(date: IsoDate): number {
+  const monday = Date.parse(`${date}T12:00:00Z`) / 86_400_000 - weekdayIndex(date);
+  const start = Date.parse(`${CYCLE_START}T12:00:00Z`) / 86_400_000;
+  const weeks = Math.round((monday - start) / 7);
+  return ((weeks % 3) + 3) % 3;
+}
 
 /** Las reglas que no dependen del día. */
 export const RULES: { title: string; body: string }[] = [

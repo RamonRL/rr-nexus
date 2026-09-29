@@ -10,7 +10,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Eyebrow } from "@/components/patterns/Eyebrow";
-import type { Recipe } from "@/lib/meal-plan";
+import type { Recipe } from "@/lib/recipes";
 
 /** El plato como botón: abre la receta con cantidades para una ración. */
 export function RecipeDialog({ label, recipe }: { label: string; recipe: Recipe }) {

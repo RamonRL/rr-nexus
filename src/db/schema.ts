@@ -92,6 +92,16 @@ export const foodPreferences = sqliteTable("food_preferences", {
   updatedAt: integer("updated_at").notNull().default(now),
 });
 
+/**
+ * Días laborables en que se come en casa y no en la cantina. La fila existe o
+ * no existe: por defecto se va a la oficina. Decide qué comidas entran en la
+ * lista de la compra.
+ */
+export const homeLunches = sqliteTable("home_lunches", {
+  date: text("date").primaryKey(),
+  createdAt: integer("created_at").notNull().default(now),
+});
+
 /* ── Gimnasio ──────────────────────────────────────────────────────────────
  *
  * El módulo más grande del sistema, y el único pensado para usarse con el móvil

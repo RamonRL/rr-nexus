@@ -1,10 +1,11 @@
 import "server-only";
-import { and, desc, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activityLog,
   bodyMetrics,
   foodPreferences,
+  homeLunches,
   goals,
   habitEntries,
   habits,
@@ -354,5 +355,20 @@ export async function getFoodPreferences(): Promise<Record<string, "si" | "no">>
       return Object.fromEntries(rows.map((r) => [r.slug, r.verdict]));
     },
     {},
+  );
+}
+
+/** Los días entre `from` y `to` (incluidos) en que se come en casa. */
+export async function getHomeLunches(from: IsoDate, to: IsoDate): Promise<IsoDate[]> {
+  return safe(
+    "getHomeLunches",
+    async () => {
+      const rows = await db
+        .select({ date: homeLunches.date })
+        .from(homeLunches)
+        .where(and(gte(homeLunches.date, from), lte(homeLunches.date, to)));
+      return rows.map((r) => r.date);
+    },
+    [],
   );
 }

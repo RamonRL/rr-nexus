@@ -122,10 +122,12 @@ se traslada sin oferta propia y depende del otro para residir.
   la autoridad cantonal de migración, apertura de cuenta bancaria suiza,
   contratación de LAMal (dentro de 3 meses).
 - **Primeros meses**: inscripción en el Registro de Matrícula Consular español
-  (Consulado de Berna o Zúrich, según destino), alta automática en el segundo
-  pilar de pensiones (LPP/BVG) vía el empleador, y valorar con un asesor la
-  formalización del cambio de residencia fiscal si se conserva algún vínculo
-  con España.
+  — para un destino en Ginebra, Vaud o Valais, el competente es el
+  **Consulado General de España en Ginebra** (no el de Berna); para
+  Neuchâtel, Friburgo o Jura, la circunscripción es la del Consulado de
+  Berna — alta automática en el segundo pilar de pensiones (LPP/BVG) vía el
+  empleador, y valorar con un asesor la formalización del cambio de
+  residencia fiscal si se conserva algún vínculo con España.
 
 > **Lo que hay que verificar más cerca de la fecha**
 >
@@ -154,5 +156,6 @@ se traslada sin oferta propia y depende del otro para residir.
 - [Oficina Federal de Salud Pública — comparador de primas priminfo.ch](https://www.priminfo.ch)
 - [Your Europe — demandantes de empleo, derechos de residencia](https://europa.eu/youreurope/citizens/residence/residence-rights/jobseekers/index_es.htm)
 - [Exteriores — Consulado General de España en Berna](https://www.exteriores.gob.es/Consulados/berna)
+- [Exteriores — Consulado General de España en Ginebra](https://exteriores.gob.es/Consulados/ginebra/es/Consulado/Paginas/Consulado.aspx)
 
 *Investigado el 22 de septiembre de 2026.*

@@ -1,187 +1,121 @@
-Suiza es, estructuralmente, un país de inquilinos con una escasez de vivienda
-severa en las ciudades donde hay trabajo. El proceso no se parece al español:
-aquí se compite por un piso con un expediente documental, no con una llamada.
+El proceso de alquiler suizo (dossier, certificado de deudas, garantía) no
+cambia por elegir un cantón francófono — lo que cambia es cuál de ellos deja
+margen real para encontrar piso, y cuál está tan tensionado que hay que
+planteárselo de otra forma.
 
 ## Por qué el mercado suizo no se parece al español
 
-La tasa de propietarios ronda el 42% (2024), frente a máximos de 65-70% en
-España — el alquiler es la forma normal de vivienda, no una etapa de
-transición. Pero convive con una escasez real: la tasa de vacancia nacional
-cayó a **1,00%** en junio de 2025, quinto descenso anual consecutivo (Oficina
-Federal de Estadística, BFS). Por debajo del 1,5% se considera mercado
-tensionado; por debajo del 1%, escasez de vivienda en sentido técnico.
+La tasa de propietarios ronda el 42% (2024) — el alquiler es la forma normal
+de vivienda, no una etapa de transición. La mayoría de contratos son de
+duración indefinida, con preaviso de 3 meses, y la renta está indexada al
+tipo hipotecario de referencia del Banco Nacional Suizo, no al IPC.
 
-Por cantón, a esa fecha:
+## Vacancia y alquiler, cantón por cantón
 
-| Cantón/ciudad | Tasa de vacancia |
-|---|---|
-| Ginebra | 0,34% |
-| Zug | 0,42% |
-| Zúrich (cantón) | 0,48-0,52% |
-| Ciudad de Zúrich | 0,06-0,1% |
-| Basilea-Ciudad | 0,8% |
-| Berna | 0,4% |
-| Lausana/Vaud | 0,5% |
+| Cantón | Vacancia (2025) | Alquiler 3-4 hab. (2022, CHF/mes) |
+|---|---|---|
+| Ginebra | 0,34% | 1.530 |
+| Vaud | 0,87% | 1.535 |
+| Friburgo | 1,11% | 1.356 (1.328 en 2024, todos los tamaños) |
+| Neuchâtel | 1,82% | 1.098 |
+| Jura | 3,03% (3,4% en 2026 — la más alta de Suiza) | 1.013 |
 
-La mayoría de contratos son de duración indefinida, con preaviso legal de 3
-meses, y la renta está indexada al tipo hipotecario de referencia del Banco
-Nacional Suizo (1,25% desde septiembre de 2025), no al IPC. La brecha entre
-la renta de oferta (lo que se pide hoy) y la de contratos antiguos es enorme
-— 38% en Zug, más del 50% en Ginebra — porque quien lleva años en un piso
-paga mucho menos que el precio de mercado actual, lo que reduce aún más la
-rotación.
+El umbral de "penuria de vivienda" se sitúa en 1,5%: **Ginebra y Vaud están
+muy por debajo** (mercado tensionado de verdad), Friburgo está cerca del
+equilibrio, Neuchâtel ligeramente por encima, y **Jura tiene la tasa de
+vacancia más alta de toda Suiza** (la comuna de Moutier llega al 7,3%). El
+alquiler de oferta nacional subió hasta un 6,4% en 2024, con la brecha entre
+renta de oferta y contratos antiguos especialmente marcada en Ginebra (llega
+a duplicarse) y en el arco lemánico de Vaud. Friburgo, y partes de Vaud y
+Valais, aparecen como las zonas romandas con más margen de expansión
+inmobiliaria.
 
-## El dossier de candidatura
+No se encontraron actualizaciones 2024-2026 igualmente desglosadas por
+tamaño de piso para los cinco cantones a la vez — el dato de 2022 es el más
+reciente homogéneo y comparable.
 
-No se "pide" un piso, se compite por él con un expediente. El dossier
-estándar incluye:
+## El dossier de candidatura y el certificado de deudas
 
-- Formulario de solicitud del arrendador/agencia.
-- Copia de pasaporte/DNI y del permiso de residencia (o confirmación de
-  trámite, si es reciente).
-- Prueba de solvencia: contrato de trabajo o últimas 3 nóminas. Regla no
-  escrita pero universal: la renta bruta mensual no debería superar 1/3 del
-  ingreso bruto mensual.
-- **Betreibungsregisterauszug** (extracto de deudas) — ver más abajo, el
-  documento más decisivo.
-- Referencias del arrendador anterior.
-- Carta de presentación breve, en el idioma del cantón.
-- Prueba de seguro de responsabilidad civil del hogar.
+Sin cambios respecto al proceso general suizo: dossier único en PDF con
+formulario del arrendador, copia de pasaporte/permiso, prueba de solvencia
+(renta bruta ≤ 1/3 del ingreso bruto mensual como regla no escrita pero
+universal), el **Betreibungsregisterauszug** (certificado de deudas, en
+blanco para un recién llegado sin historial suizo), referencias del
+arrendador anterior, y a menudo seguro de responsabilidad civil del hogar.
+En Ginebra y Vaud, donde la vacancia es extrema, las visitas colectivas con
+decenas de candidatos son la norma — entregar el dossier completo el mismo
+día de la visita puede ser la diferencia entre conseguir el piso o no.
 
-Todo se entrega como un único PDF, no como archivos sueltos; un dossier
-incompleto o con un documento caducado se descarta sin más trámite. Las
-visitas suelen ser **colectivas**: en pisos solicitados de Zúrich es normal
-que se presenten más de 100 candidatos, con colas de 30 minutos. La
-estrategia documentada es entregar el dossier completo el mismo día de la
-visita — un retraso de 24 horas puede significar perder el piso.
+La paradoja de necesitar estar empadronado para obtener el certificado de
+deudas, y necesitar el certificado para alquilar, se resuelve igual en
+cualquier cantón: reservando primero un alojamiento temporal amueblado,
+empadronándose ahí, y buscando el piso definitivo ya in situ. Detalle
+completo del trámite de Anmeldung en [Marco legal](/el-plan/marco-legal).
 
-## La paradoja del recién llegado: el certificado de deudas
+## Comprar vs. alquilar
 
-El Betreibungsregisterauszug se pide en la oficina de ejecuciones del
-distrito donde uno está empadronado — pero empadronarse normalmente requiere
-ya tener piso. Es un círculo cerrado, y se resuelve así en la práctica:
+Ginebra tiene una de las tasas de propiedad más bajas de Suiza (18,6% en
+2024) — la infraestructura entera del mercado (portales, dossier, garantía)
+está pensada para el alquiler. La Lex Koller, que restringe la compra por
+extranjeros no residentes, deja de aplicar del todo con permiso B siendo
+ciudadano UE/AELC. La razón real para no comprar a corto plazo es práctica,
+no legal: el 20% de entrada mínima de las hipotecas suizas y el
+desconocimiento del barrio/mercado local recién llegados.
 
-- Un recién llegado no tiene historial suizo: el extracto sale "en blanco",
-  y muchos caseros lo aceptan así, o incluso su ausencia sustituida por un
-  informe de solvencia español con carta explicativa.
-- Una vez empadronado, el trámite es rápido y barato (~CHF 17-25 según canal).
-- Solo cubre el distrito del domicilio actual — si se ha vivido en varios
-  distritos suizos, hace falta uno por cada uno.
+## El mecanismo real: vivir donde es barato, trabajar donde paga
 
-**Estrategia recomendada**: si el primer alojamiento es temporal (ver más
-abajo), empadronarse allí primero ya genera un extracto suizo limpio que sirve
-de base para el piso definitivo.
+El impuesto sobre la renta se paga en el **cantón de residencia, no el de
+trabajo** — confirmado por el Tribunal Federal en un litigio real entre Vaud
+y Ginebra sobre pendulares, y es práctica legal y habitual, no una zona
+gris. El balance de pendulares (OFS, 2021) lo confirma: Ginebra tiene entrada
+neta de trabajadores (+10,7%), Vaud está casi equilibrado (+1,9%), y
+Friburgo (-20,2%) y Jura (-10,3%) tienen salida neta — mucha gente ya vive
+en Friburgo o Jura y trabaja fuera.
 
-## La garantía de alquiler
+Para un perfil de oficina (Ramon), vivir en **Neuchâtel** y trabajar en
+Lausana (47 min en tren) o Ginebra (1h20-1h25) es viable y, además, deja
+acceso a un ecosistema tech propio (CSEM, Aktiia, la Oficina Federal de
+Estadística). Para la pareja, con turnos hospitalarios rotativos, el cálculo
+es distinto: un commute diario es mucho más penoso, así que si el objetivo
+es HUG o CHUV, vivir cerca (Ginebra o Vaud) deja de ser opcional. Desarrollo
+completo de esta disyuntiva en
+[Trabajo — enfermería](/el-plan/trabajo-pareja) y la comparativa fiscal en
+[Finanzas](/el-plan/finanzas).
 
-Por ley (art. 257e CO), el depósito **no puede superar 3 meses de renta
-neta**. Dos vías:
+Los tiempos de tren Friburgo-Lausana y Friburgo-Ginebra no se confirmaron con
+fuente oficial (sbb.ch) durante la investigación; por proximidad geográfica
+son, razonablemente, del orden de 30-40 min y 1h10-1h20 — a verificar antes
+de decidir.
 
-- **Cuenta bloqueada** — el dinero, a nombre del inquilino, se inmoviliza en
-  un banco suizo; se libera al final del contrato con acuerdo de ambas partes.
-- **Seguro de garantía** (SwissCaution, Firstcaution) — prima anual no
-  reembolsable del 3-6% del importe garantizado, sin inmovilizar capital; si
-  el arrendador la ejecuta, la aseguradora paga y luego reclama al inquilino.
+## Idioma del dossier
 
-Para quien aún no tiene cuenta bancaria suiza, servicios como ibani permiten
-transferir el capital de garantía directamente desde una cuenta europea al
-tipo de cambio real, antes de tener IBAN suizo — o directamente evitar el
-banco con un seguro de garantía.
+Ginebra, Vaud, Neuchâtel y Jura son cantones monolingües francófonos —el
+dossier, la carta de presentación y el trato con la agencia van en francés.
+**Friburgo es oficialmente bilingüe francés-alemán** (68,4% francófono,
+26,2% germanófono según el censo de 2023), pero de facto claramente
+dominado por el francés en el día a día.
 
-## Plataformas
-
-[Comparis.ch](https://www.comparis.ch) (agregador con indicadores de
-mercado), [Homegate.ch](https://www.homegate.ch) e
-[ImmoScout24.ch](https://www.immoscout24.ch) (los dos portales líder en
-volumen) y [Flatfox.ch](https://flatfox.ch) (proptech zuriquesa con perfil de
-inquilino reutilizable, un solo dossier para varias candidaturas). Los tres
-primeros pertenecen al mismo grupo (Swiss Marketplace Group). La mayoría de
-anuncios en ciudades grandes los publican administradoras profesionales, con
-proceso más formalizado; los de particulares son más escasos pero con menos
-competencia.
-
-## Mientras se busca: alojamiento temporal
-
-Dado el círculo cerrado del certificado de deudas, la estrategia razonable y
-documentada **no es intentar firmar un contrato indefinido desde el
-extranjero**, sino: reservar un piso amueblado temporal (1-3 meses),
-empadronarse ahí (lo que ya desbloquea cuenta bancaria y seguro médico), y
-buscar el piso definitivo in situ, con dossier completo y pudiendo asistir a
-visitas colectivas sin depender de vuelos.
-
-Opciones documentadas: **Wunderflats** (pisos amueblados 30+ días, precio
-todo incluido, pensado explícitamente para relocation) y **UMS Temporary
-Housing** (Zúrich, Basilea, Berna, Ginebra, Lausana, Zug). Puede aplicar una
-tasa turística de CHF 1-6/noche en estancias cortas.
-
-## El Anmeldung, otra vez la llave
-
-Una vez hay dirección (aunque sea temporal), registro obligatorio en 14 días,
-con pasaporte y prueba de domicilio. Sin él no hay cuenta bancaria, ni LAMal,
-ni en muchos casos contrato de alquiler definitivo — y la ventana de 3 meses
-para el seguro médico empieza a contar desde esta fecha. Detalle completo en
-[Marco legal](/el-plan/marco-legal).
-
-## Rango de precios (orientativo, 3 habitaciones)
-
-| Ciudad | Renta de oferta orientativa (CHF/mes) |
-|---|---|
-| Zug | ~2.600 |
-| Zúrich | ~2.400 |
-| Ginebra | ~2.200 |
-| Lausana | ~2.000 |
-| Basilea | ~1.800 |
-| Berna | ~1.750 |
-
-Dato ancla con fuente primaria (UBS/Wüest Partner): la renta de oferta
-mediana de un piso de 4 habitaciones en Zúrich era CHF 2.680/mes en el 2º
-trimestre de 2025, con las rentas de oferta subiendo un 3,2% interanual a
-nivel nacional. La tabla de 3 habitaciones es un agregado de portales, útil
-como orden de magnitud, a confirmar en el portal en el momento de decidir
-ciudad.
-
-## Comprar vs. alquilar: por qué casi nadie compra
-
-Confirmado, no asumido: Basilea-Ciudad (14%), Ginebra (18,6%) y Zúrich
-(27,1%) tienen algunas de las tasas de propiedad más bajas de Suiza — los
-propios cantones candidatos para la pareja son los de menor cultura de
-propiedad. La **Lex Koller** restringe la compra de vivienda por extranjeros
-no residentes, pero deja de aplicar del todo con permiso B siendo ciudadano
-UE/AELC (se equipara a un comprador suizo), y por completo con permiso C.
-
-La razón real para no comprar a corto plazo no es legal, sino práctica: el
-20% de entrada mínima que exigen las hipotecas suizas es una barrera alta
-recién llegados sin ahorro en francos, comprar antes de conocer bien la
-ciudad/barrio es un riesgo innecesario, y toda la infraestructura del mercado
-(portales, dossier, garantía) está pensada para el alquiler. Comprar puede
-tener sentido más adelante, con permiso C consolidado.
-
-> **Depende de la ciudad/cantón final**
+> **Depende del cantón final**
 >
-> El idioma del dossier (alemán en Zúrich/Zug/Basilea/Berna, francés en
-> Ginebra/Lausana); la presión de mercado (Ginebra y Zug son las más bajas del
-> país, Basilea y Berna dan algo más de margen); el nivel de renta (Zug la más
-> cara, Ginebra la brecha oferta/contrato más extrema); y el seguro de hogar,
-> que es legalmente **obligatorio** en Vaud, Friburgo, Nidwalden y Jura —si el
-> destino es Lausana/Vaud, deja de ser "casi siempre pedido" para ser
-> requisito legal.
+> La presión de mercado real (Ginebra y Vaud muchísimo más tensionados que
+> Neuchâtel, y Jura con margen de sobra), el nivel de renta (Ginebra y Vaud
+> ~40% más caros que Neuchâtel o Jura), y si el seguro de hogar es
+> obligatorio por ley cantonal (lo es en Vaud y Friburgo, no en Ginebra,
+> Neuchâtel o Jura).
 
 ## Fuentes
 
 - [BFS — comunicado Leerwohnungsziffer 2025](https://www.bfs.admin.ch/asset/de/36153137)
-- [Stadt Zürich — Leerwohnungsziffer 0,1%](https://www.stadt-zuerich.ch/de/aktuell/medienmitteilungen/2025/08/leerwohnungsziffer-bleibt-mit-01-prozent-auf-sehr-tiefem-niveau.html)
-- [UBS Real Estate Focus — mercado de alquiler suizo](https://www.ubs.com/ch/de/services/guide/mortgages-and-financing/articles/real-estate-focus-market.html)
+- [La Télé — Jura, tasa de vacancia más alta de Suiza](https://latele.ch/articles/le-jura-a-le-taux-de-logements-vacants-le-plus-eleve-de-suisse)
+- [fr.ch — SLog, vacancia Friburgo](https://www.fr.ch/deef/slog/faits-marquants-et-chiffres-cles-slog)
+- [fr.ch — loyers Friburgo](https://www.fr.ch/deef/ssd/statistiques-par-themes/loyers)
+- [UBS Real Estate Focus 2025](https://www.ubs.com/microsites/focus/fr/markets/2025/growth-and-change-in-real-estate-market.html)
+- [Le Temps — Tribunal Federal, pendulares Vaud-Ginebra](https://www.letemps.ch/suisse/tribunal-federal-sauve-pendulaires-vaudois-dune-imposition-genevoise)
 - [Offlist Switzerland — checklist de documentos para alquilar](https://www.offlist.ch/en/journal/swiss-rental-application-document-checklist)
 - [Bovita — coste y trámite del extracto de deudas](https://bovita.ch/en/blog/living/debt-register-extract-switzerland-order-costs)
-- [rentaldossier.ch — garantía de alquiler](https://rentaldossier.ch/guides/rental-deposit/)
-- [ibani — garantía de alquiler desde el extranjero](https://www.ibani.com/en/guides/swiss-rent-guarantee-deposit-from-abroad)
-- [Flatfox — proceso de solicitud de piso](https://flatfox.ch/c/en/magazine/advisor/application/tips-apartment-application/)
-- [Wunderflats hub — vivienda amueblada temporal](https://hub.wunderflats.com/temporary-furnished-housing-what-it-is-and-who-uses-it/)
-- [ImmoScout24 — trámite de Anmeldung](https://www.immoscout24.ch/c/de/immobilien-magazin/umziehen/umzugsplanung/umzug-anmelden-bei-der-gemeinde)
-- [Trading Economics — tasa de propiedad en Suiza](https://tradingeconomics.com/switzerland/home-ownership-rate)
-- [lenews.ch — tasa de propiedad por cantón](https://lenews.ch/2026/09/04/why-home-ownership-varies-so-sharply-across-switzerlands-cantons/)
-- [swissinfo.ch — "No house generation"](https://www.swissinfo.ch/eng/housing/no-house-generation-the-impossibility-of-buying-property-in-switzerland/89287441)
 - [Taxolution Advisory — Lex Koller para extranjeros](https://www.taxolution.ch/swiss-tax-guide/buy-real-estate-in-ch-as-a-foreigner/)
+- [lenews.ch — tasa de propiedad por cantón](https://lenews.ch/2026/09/04/why-home-ownership-varies-so-sharply-across-switzerlands-cantons/)
+- [fr.ch — infografía bilingüismo Friburgo](https://www.fr.ch/deef/ssd/actualites/infographie-dapres-les-derniers-chiffres-du-releve-structurel-cumule-des-annees-2016-a-2020-51-de-la-population-du-canton-de-fribourg-declarent-etre-bilingue-francais-et-lallemand)
 - [schwiizerfranke.com — obligatoriedad del seguro de hogar por cantón](https://www.schwiizerfranke.com/en/hausratversicherung-obligatorisch-schweiz)
 
-*Investigado el 22 de septiembre de 2026.*
+*Investigado el 22 de septiembre y el 1 de octubre de 2026.*

@@ -248,7 +248,7 @@ export const navGroups: NavGroup[] = [
         status: "en-curso",
         eyebrow: "Suiza",
         blurb:
-          "La mudanza a Suiza: trabajo para los dos, alemán, vivienda y el papeleo. Un año o año y medio para tenerlo todo encajado.",
+          "La mudanza a la Suiza francófona: trabajo para los dos, francés, vivienda y el papeleo. Un año o año y medio para tenerlo todo encajado.",
       },
     ],
   },

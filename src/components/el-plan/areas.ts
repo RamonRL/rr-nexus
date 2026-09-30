@@ -46,11 +46,11 @@ export const planAreas: PlanArea[] = [
     icon: Stethoscope,
   },
   {
-    slug: "aleman",
-    title: "Alemán",
+    slug: "frances",
+    title: "Francés",
     eyebrow: "El reto lingüístico",
     summary:
-      "Mapa de idiomas suizo, Hochdeutsch vs. dialecto, y cuánto alemán hace falta realmente para cada uno.",
+      "Por qué pesa menos que el alemán, y cuánto francés hace falta realmente para cada uno.",
     icon: Languages,
   },
   {

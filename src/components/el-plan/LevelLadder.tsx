@@ -1,20 +1,22 @@
 import { cn } from "@/rr-design/components/cn";
 
 const LEVELS = [
-  { level: "A1", hours: "60-150 h" },
-  { level: "A2", hours: "150-260 h" },
-  { level: "B1", hours: "260-490 h" },
-  { level: "B2", hours: "450-600 h" },
-  { level: "C1", hours: "600-750 h" },
-  { level: "C2", hours: "750+ h" },
+  { level: "A1", hours: "90-100 h" },
+  { level: "A2", hours: "180-200 h" },
+  { level: "B1", hours: "350-400 h" },
+  { level: "B2", hours: "500-600 h" },
+  { level: "C1", hours: "700-800 h" },
+  { level: "C2", hours: "1.000+ h" },
 ] as const;
 
 /**
- * La escalera de niveles CEFR (horas acumuladas del Goethe-Institut), con dos
- * marcadores: la meta razonable para Ramon (B1, aspirando a B2) y el umbral
- * legal y obligatorio para el reconocimiento de enfermería vía la Cruz Roja
- * Suiza (B2). Dos anotaciones sobre seis tramos iguales, no una paleta
- * categórica — no hace falta el validador de color para esto.
+ * La escalera de niveles CEFR (horas guiadas acumuladas, neutras respecto al
+ * idioma), con dos marcadores: la meta razonable para Ramon (B1, aspirando a
+ * B2) y el umbral legal y obligatorio para el reconocimiento de enfermería
+ * vía la Cruz Roja Suiza (B2). Un hispanohablante suele necesitar bastante
+ * menos que estas horas "genéricas" en francés —lengua románica próxima al
+ * español—, al contrario que en alemán. Dos anotaciones sobre seis tramos
+ * iguales, no una paleta categórica — no hace falta el validador de color.
  */
 export function LevelLadder({ className }: { className?: string }) {
   return (

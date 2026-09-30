@@ -4,7 +4,7 @@ const PHASES = [
   {
     range: "Meses 0-3",
     title: "Cimientos",
-    body: "Alemán intensivo para los dos, inicio del expediente de reconocimiento en la Cruz Roja Suiza (PreCheck), primer contacto con reclutadores y comunidades.",
+    body: "Francés intensivo para los dos, inicio del expediente de reconocimiento en la Cruz Roja Suiza (PreCheck), primer contacto con reclutadores y comunidades.",
   },
   {
     range: "Meses 3-9",

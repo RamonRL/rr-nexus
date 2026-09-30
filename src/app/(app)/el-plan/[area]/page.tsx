@@ -30,7 +30,7 @@ export async function generateMetadata({
  * markdown de debajo. No todas las áreas necesitan uno.
  */
 function AreaVisual({ slug }: { slug: string }) {
-  if (slug === "aleman") {
+  if (slug === "frances") {
     return <LevelLadder className="mb-2" />;
   }
   if (slug === "vivienda") {
@@ -38,15 +38,14 @@ function AreaVisual({ slug }: { slug: string }) {
       <RatioBars
         className="mb-2"
         unit="%"
-        max={3.2}
-        threshold={{ value: 1, label: "1% — umbral técnico de escasez" }}
+        max={3.5}
+        threshold={{ value: 1.5, label: "1,5% — umbral de penuria de vivienda" }}
         items={[
           { label: "Ginebra", value: 0.34, display: "0,34" },
-          { label: "Zug", value: 0.42, display: "0,42" },
-          { label: "Berna", value: 0.4, display: "0,4" },
-          { label: "Zúrich", value: 0.5, display: "0,48-0,52" },
-          { label: "Lausana/Vaud", value: 0.5, display: "0,5" },
-          { label: "Basilea", value: 0.8, display: "0,8" },
+          { label: "Vaud", value: 0.87, display: "0,87" },
+          { label: "Friburgo", value: 1.11, display: "1,11" },
+          { label: "Neuchâtel", value: 1.82, display: "1,82" },
+          { label: "Jura", value: 3.03, display: "3,03" },
         ]}
       />
     );
@@ -56,14 +55,13 @@ function AreaVisual({ slug }: { slug: string }) {
       <RatioBars
         className="mb-2"
         unit="%"
-        max={45}
+        max={27}
         items={[
-          { label: "Zug", value: 22, display: "~22" },
-          { label: "Zúrich", value: 30, display: "media-alta" },
-          { label: "Basilea", value: 35, display: "alta" },
-          { label: "Berna", value: 41, display: "~41" },
-          { label: "Vaud", value: 41.5, display: "~41,5" },
-          { label: "Ginebra", value: 43, display: "~43" },
+          { label: "Jura", value: 19.6, display: "19,6" },
+          { label: "Friburgo", value: 20.1, display: "20,1" },
+          { label: "Neuchâtel", value: 20.7, display: "20,7" },
+          { label: "Ginebra", value: 25.55, display: "25,5-25,6" },
+          { label: "Vaud", value: 25.6, display: "25,6" },
         ]}
       />
     );

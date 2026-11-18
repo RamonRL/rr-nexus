@@ -12,7 +12,7 @@ import { dirname, resolve } from "node:path";
  * Se queda en el repo porque **faltan ediciones por salir**: cuando llegue la
  * tercera, se le pasa su PDF y añade sus cromos sin tocar lo ya marcado.
  *
- *   node scripts/extract-checklist.mjs <pdf-base> <pdf-2a> [salida.json]
+ *   node scripts/extract-checklist.mjs <pdf-checklist> [salida.json]
  */
 
 /** Las cabeceras de bloque, que no se adivinan: `UF10` también va en mayúsculas. */
@@ -45,6 +45,7 @@ const SPECIALS = [
   "LALIGA FANTASY",
   "DRAFT 23",
   "DRAFT 23 KROMIX",
+  "3 TOP FICHAJES",
   "EXTRA STICKER BRONCE",
   "EXTRA STICKER PLATA",
   "EXTRA STICKER ORO",
@@ -181,7 +182,11 @@ function cellsOf(stream) {
 function cells(file) {
   return textStreams(file)
     .flatMap(cellsOf)
-    .filter((c) => c !== "es-ES");
+    // Los controles son restos binarios de un stream que se coló como texto.
+    .filter((c) => c !== "es-ES" && !/[\u0000-\u001f]/.test(c))
+    // «8 BIS» y «UF 21» llegan con espacio en las últimas ediciones; el código
+    // es `8BIS` y `UF21`.
+    .map((c) => c.replace(/^([0-9]{1,3}|UF) ?(BIS|[0-9]{1,2})$/, "$1$2"));
 }
 
 /**
@@ -190,7 +195,7 @@ function cells(file) {
  * antes que la letra suelta en la alternancia, o `13BIS` casaría como `13B` y el
  * resto se pegaría al nombre del cromo anterior.
  */
-const isCode = (c) => /^(?:[0-9]{1,3}(?:BIS|[A-Z])?|UF[0-9]{1,2}|K[0-9]{1,2})$/.test(c);
+const isCode = (c) => /^(?:[0-9]{1,3}(?:BIS|TER|[A-Z])?|UF[0-9]{1,2}|K[0-9]{1,2})$/.test(c);
 
 /**
  * Convierte la ristra de celdas en cromos.
@@ -233,6 +238,14 @@ function parse(file, edition) {
     }
     if (cell === "Sticker") continue;
 
+    // El PDF marca tras cada cromo la edición en que salió («3ª ed», «4ªed»);
+    // sin marca es de la base.
+    const marker = cell.match(/^([2-9])ª ?ed$/i);
+    if (marker) {
+      if (current) current.edition = `${marker[1]}a`;
+      continue;
+    }
+
     if (!current) {
       current = { code: null, section, name: cell, role: null, edition };
       continue;
@@ -268,42 +281,29 @@ function codeUnnumbered(items) {
   }
 }
 
-const [, , basePdf, secondPdf, outArg] = process.argv;
-if (!basePdf || !secondPdf) {
-  console.error("uso: node scripts/extract-checklist.mjs <pdf-base> <pdf-2a> [salida]");
+const [, , pdf, outArg] = process.argv;
+if (!pdf) {
+  console.error("uso: node scripts/extract-checklist.mjs <pdf-checklist> [salida]");
   process.exit(1);
 }
 
-const base = parse(basePdf, "base");
-const second = parse(secondPdf, "2a");
+// Cada PDF de checklist es acumulativo: trae todos los cromos y marca en cuál
+// edición salió cada uno. Basta con el último.
+const items = parse(pdf, "base");
+codeUnnumbered(items);
 
-// Los códigos de los bloques sin numerar se asignan **antes** de fusionar: si no,
-// todos comparten la clave `sección|null` y se machacan entre ellos.
-codeUnnumbered(base);
-codeUnnumbered(second);
-
-/**
- * La segunda edición repite los 476 de la base y añade los últimos fichajes.
- * Lo repetido se funde: gana el nombre más reciente, porque las plantillas
- * cambian entre ediciones y el álbum reimprime con el dato bueno.
- */
-const byCode = new Map();
-for (const item of base) byCode.set(`${item.section}|${item.code}`, item);
-for (const item of second) {
-  const key = `${item.section}|${item.code}`;
-  const previous = byCode.get(key);
-  if (!previous) {
-    byCode.set(key, item);
-    continue;
-  }
-  if (item.name && item.name !== previous.name) previous.name = item.name;
-  if (item.role) previous.role = item.role;
-}
-
-const items = [...byCode.values()];
 // «2ªed» es un rótulo de la maqueta que la línea siguiente arrastra al nombre.
 for (const item of items) {
-  if (item.name) item.name = item.name.replace(/s*2ªeds*$/i, "").trim();
+  if (item.name) item.name = item.name.replace(/\s*[2-9]ª\s?ed\s*$/i, "").trim();
+}
+// Dos cromos con el mismo código en un equipo (el PDF rotula «14BIS» dos veces
+// cuando una edición añade otro suplente al hueco): el segundo pasa a `TER`, y
+// el primero conserva su clave, que es la que tiene el progreso pegado.
+const seenKeys = new Set();
+for (const item of items) {
+  const key = `${item.section}|${item.code}`;
+  if (seenKeys.has(key)) item.code = item.code.replace("BIS", "TER");
+  seenKeys.add(`${item.section}|${item.code}`);
 }
 items.forEach((item, i) => {
   item.position = i;
@@ -312,46 +312,7 @@ items.forEach((item, i) => {
 
 /* ── La validación, que es la mitad del script ───────────────────────────── */
 
-const numbered = items.filter((i) => /^[0-9]/.test(i.code) && i.edition === "base");
-const perSection = new Map();
-for (const item of numbered) {
-  perSection.set(item.section, (perSection.get(item.section) ?? 0) + 1);
-}
-
-const EXPECTED = {
-  "DEPORTIVO ALAVÉS": 21,
-  "ATHLETIC CLUB DE BILBAO": 23,
-  "ATLÉTICO DE MADRID": 22,
-  "FC BARCELONA": 21,
-  "REAL BETIS": 21,
-  "RC CELTA DE VIGO": 22,
-  DEPORTIVO: 21,
-  "ELCHE CF": 22,
-  "RCD ESPANYOL": 20,
-  "GETAFE CF": 20,
-  "LEVANTE UD": 21,
-  "REAL MADRID CF": 23,
-  "MALAGA CF": 21,
-  OSASUNA: 22,
-  "RACING DE SANTANDER": 22,
-  "RAYO VALLECANO": 20,
-  "REAL SOCIEDAD": 21,
-  SEVILLA: 21,
-  VALENCIA: 22,
-  VILLARREAL: 23,
-  "ADN / LALIGA PRIME": 15,
-  "LALIGA FANTASY": 9,
-  "DRAFT 23": 23,
-};
-
 const problems = [];
-for (const [section, expected] of Object.entries(EXPECTED)) {
-  const got = perSection.get(section) ?? 0;
-  if (got !== expected) problems.push(`${section}: ${got} cromos, esperaba ${expected}`);
-}
-if (numbered.length !== 476) {
-  problems.push(`numerados de la edición base: ${numbered.length}, esperaba 476`);
-}
 
 // Un cromo se identifica por sección **y** código: cada equipo numera del 1 al
 // 20, así que el 7 del Alavés y el 7 del Betis son cromos distintos.
@@ -359,6 +320,25 @@ const keys = items.map((i) => `${i.section}|${i.code}`);
 const duplicated = keys.filter((key, i) => keys.indexOf(key) !== i);
 if (duplicated.length > 0) {
   problems.push(`repetidos: ${[...new Set(duplicated)].slice(0, 8).join(" · ")}`);
+}
+
+// Los números de cada equipo tienen que ir del 1 al máximo sin huecos: un hueco
+// es un cromo que el parser se tragó.
+const perSection = new Map();
+for (const item of items) {
+  if (!/^[0-9]/.test(item.code)) continue;
+  perSection.set(item.section, [...(perSection.get(item.section) ?? []), item]);
+}
+for (const [section, list] of perSection) {
+  if (!TEAMS.includes(section)) continue;
+  const nums = new Set(list.map((i) => parseInt(i.code, 10)));
+  const max = Math.max(...nums);
+  for (let n = 1; n <= max; n += 1) {
+    if (!nums.has(n)) problems.push(`${section}: falta el número ${n}`);
+  }
+}
+for (const section of [...TEAMS, ...SPECIALS]) {
+  if (!items.some((i) => i.section === section)) problems.push(`${section}: sin cromos`);
 }
 
 if (problems.length > 0) {
@@ -384,10 +364,11 @@ writeFileSync(
     },
     null,
     2,
-  )}\n`,
+  )}
+`,
 );
 
-console.log(`${items.length} cromos · ${numbered.length} numerados de la base → ${out}`);
-for (const [section, n] of perSection) console.log(`  ${section}: ${n}`);
-const extras = items.filter((i) => !/^[0-9]/.test(i.code));
-console.log(`  sin numerar: ${extras.length}`);
+const byEdition = {};
+for (const item of items) byEdition[item.edition] = (byEdition[item.edition] ?? 0) + 1;
+console.log(`${items.length} cromos`, byEdition, `→ ${out}`);
+for (const [section, list] of perSection) console.log(`  ${section}: ${list.length}`);

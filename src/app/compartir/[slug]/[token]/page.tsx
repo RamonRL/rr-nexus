@@ -32,7 +32,7 @@ export async function generateMetadata({
   const robots = { index: false, follow: false, nocache: true };
   if (!allowed(slug, token)) return { title: "No encontrado", robots };
 
-  // La imagen de la vista previa y los iconos son ficheros de esta carpeta
+  // La imagen de la vista previa y los iconos son ficheros de app/compartir/
   // (opengraph-image.jpg, apple-icon.png, icon.png), que Next pone solos y que
   // mandan sobre los de RR Nexus. Aquí va el texto que acompaña a la imagen.
   const description = "El plan del viaje: itinerario, mapa, dónde comer y mercadillos.";
@@ -41,7 +41,15 @@ export async function generateMetadata({
     title: { absolute: "Zúrich · 17–20 de diciembre" },
     description,
     robots,
-    openGraph: { title: "Zúrich · 17–20 de diciembre", description, type: "website", locale: "es_ES" },
+    openGraph: {
+      title: "Zúrich · 17–20 de diciembre",
+      description,
+      type: "website",
+      locale: "es_ES",
+      // Explícita: un `openGraph` en la página sustituye entero al de la carpeta
+      // de arriba, imagen incluida, aunque la imagen sea un fichero de ahí.
+      images: [{ url: "/compartir/opengraph-image.jpg", width: 600, height: 600, alt: "Zúrich, 17–20 de diciembre" }],
+    },
     manifest: `/compartir/${slug}/${token}/manifest.webmanifest`,
     // El nombre bajo el icono en el iPhone; el icono es apple-icon.png.
     appleWebApp: { capable: true, title: "Zúrich", statusBarStyle: "black-translucent" },

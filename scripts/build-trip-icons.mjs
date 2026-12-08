@@ -13,7 +13,7 @@
  *   - Los iconos de pantalla de inicio: recortados al marco, para que el
  *     sistema ponga su propia máscara y no quede una orla negra alrededor.
  *
- * Los de Open Graph y Apple van junto a la página (convención de ficheros de
+ * Los de Open Graph y Apple van en app/compartir/ (convención de ficheros de
  * Next, que manda sobre los iconos de RR Nexus de la raíz); los del manifest,
  * en `public/`, porque el manifest los pide por URL fija.
  */
@@ -24,7 +24,9 @@ import sharp from "sharp";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const p = (...parts) => path.join(ROOT, ...parts);
 const SRC = p("images/logo_zurich.png");
-const ROUTE = p("src/app/compartir/[slug]/[token]");
+// En la carpeta estática y no en [slug]/[token]: con segmentos dinámicos, el
+// build de Vercel no encuentra la ruta de origen de estos ficheros y falla.
+const ROUTE = p("src/app/compartir");
 const PUBLIC = p("public/viajes/zurich");
 
 /** Por encima de esta luminancia el píxel ya es marco, no fondo. */

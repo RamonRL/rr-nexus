@@ -28,10 +28,23 @@ export async function generateMetadata({
   params: Promise<{ slug: string; token: string }>;
 }): Promise<Metadata> {
   const { slug, token } = await params;
+  // Heredado del layout raíz, pero aquí importa el doble: es una URL pública.
+  const robots = { index: false, follow: false, nocache: true };
+  if (!allowed(slug, token)) return { title: "No encontrado", robots };
+
+  // La imagen de la vista previa y los iconos son ficheros de esta carpeta
+  // (opengraph-image.jpg, apple-icon.png, icon.png), que Next pone solos y que
+  // mandan sobre los de RR Nexus. Aquí va el texto que acompaña a la imagen.
+  const description = "El plan del viaje: itinerario, mapa, dónde comer y mercadillos.";
   return {
-    title: allowed(slug, token) ? "Zúrich · 17–20 dic" : "No encontrado",
-    // Heredado del layout raíz, pero aquí importa el doble: es una URL pública.
-    robots: { index: false, follow: false, nocache: true },
+    // `absolute`: sin el «· RR Nexus» de la plantilla, que a los demás no les dice nada.
+    title: { absolute: "Zúrich · 17–20 de diciembre" },
+    description,
+    robots,
+    openGraph: { title: "Zúrich · 17–20 de diciembre", description, type: "website", locale: "es_ES" },
+    manifest: `/compartir/${slug}/${token}/manifest.webmanifest`,
+    // El nombre bajo el icono en el iPhone; el icono es apple-icon.png.
+    appleWebApp: { capable: true, title: "Zúrich", statusBarStyle: "black-translucent" },
   };
 }
 

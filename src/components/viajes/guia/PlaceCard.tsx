@@ -45,8 +45,26 @@ export function Worth({ value, full = false }: { value: 1 | 2 | 3; full?: boolea
 
 /** Marcar como hecho. Una casilla grande: se pulsa con el pulgar y andando. */
 export function DoneButton({ id, label, compact = false }: { id: string; label: string; compact?: boolean }) {
-  const { isDone, toggle } = useGuide();
+  const { isDone, toggle, readOnly } = useGuide();
   const done = isDone(id);
+
+  // Quien mira la guía compartida ve lo que ya está hecho, y nada más: una
+  // casilla vacía que no se puede pulsar solo confunde.
+  if (readOnly) {
+    if (!done) return null;
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-success/60 bg-success/15 font-mono text-[0.6rem] uppercase tracking-[0.16em] text-success",
+          compact ? "size-9" : "h-9 px-3",
+        )}
+      >
+        <Check className="size-4" />
+        {compact ? <span className="sr-only">Hecho</span> : "Hecho"}
+      </span>
+    );
+  }
+
   return (
     <button
       type="button"

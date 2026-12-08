@@ -36,8 +36,11 @@ export const config = {
    * sesión: redirigirlo al login convertiría la tarea en un 307 silencioso que
    * parece funcionar y no captura nada. Esas rutas se protegen ellas mismas con
    * `CRON_SECRET`, y sin secreto configurado responden 401.
+   *
+   * `compartir/` es la guía de viaje para los acompañantes: se protege con la
+   * clave que lleva el propio enlace (`TRIP_SHARE_TOKEN`) y sin ella da 404.
    */
   matcher: [
-    "/((?!login|api/public|api/cron|_next/static|_next/image|manifest.webmanifest|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!login|api/public|api/cron|compartir/|_next/static|_next/image|manifest.webmanifest|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

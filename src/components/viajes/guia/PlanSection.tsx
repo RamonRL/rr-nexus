@@ -150,7 +150,7 @@ function BlockRow({ block, live, last, index }: { block: Block; live: boolean; l
 
   return (
     <li
-      className="rise-in grid grid-cols-[3.25rem_1fr] gap-3 sm:grid-cols-[4rem_1fr]"
+      className="rise-in grid grid-cols-[3.25rem_minmax(0,1fr)] gap-3 sm:grid-cols-[4rem_minmax(0,1fr)]"
       style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
     >
       <div className="flex flex-col items-center">

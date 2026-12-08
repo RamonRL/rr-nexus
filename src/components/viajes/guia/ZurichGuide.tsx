@@ -83,7 +83,10 @@ export function ZurichGuide({
   checks,
   today: todayDate,
   now: serverNow,
+  shared = false,
 }: {
+  /** La versión del enlace compartido: sin volver a Viajes ni marcar nada. */
+  shared?: boolean;
   tripId: number;
   checks: string[];
   today: string;
@@ -129,17 +132,19 @@ export function ZurichGuide({
   }
 
   return (
-    <GuideProvider tripId={tripId} places={PLACES} checks={checks} showOnMap={showOnMap}>
+    <GuideProvider tripId={tripId} places={PLACES} checks={checks} showOnMap={showOnMap} readOnly={shared}>
       <div className="trip-guide flex flex-col gap-6" style={{ "--mod": "var(--module-viajes)" } as CSSProperties}>
         <header className="relative">
-          <Link
-            href="/viajes"
-            className="inline-flex items-center gap-1.5 font-mono text-[0.6rem] uppercase tracking-[0.2em] text-muted-foreground outline-none transition-colors duration-150 hover:text-accent focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <ArrowLeft className="size-3.5" />
-            Viajes
-          </Link>
-          <div className="mt-5 flex items-center gap-2">
+          {shared ? null : (
+            <Link
+              href="/viajes"
+              className="mb-5 inline-flex items-center gap-1.5 font-mono text-[0.6rem] uppercase tracking-[0.2em] text-muted-foreground outline-none transition-colors duration-150 hover:text-accent focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <ArrowLeft className="size-3.5" />
+              Viajes
+            </Link>
+          )}
+          <div className="flex items-center gap-2">
             <span className="bg-mod h-px w-4" />
             <span className="font-mono text-[0.6rem] uppercase tracking-[0.32em] text-muted-foreground">
               17 → 20 dic 2026 · {TRIP.people} personas
@@ -154,7 +159,11 @@ export function ZurichGuide({
         <nav
           aria-label="Secciones del viaje"
           // Justo debajo de la cabecera del shell (52 px + su borde + la muesca), que también es sticky.
-          className="sticky top-[calc(3.25rem_+_1px_+_env(safe-area-inset-top,0px))] z-20 -mx-4 border-b border-border bg-bg/95 px-4 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:px-2"
+          // En la compartida no hay shell: solo la muesca.
+          className={cn(
+            "sticky z-20 -mx-4 border-b border-border bg-bg/95 px-4 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:px-2",
+            shared ? "top-[env(safe-area-inset-top,0px)]" : "top-[calc(3.25rem_+_1px_+_env(safe-area-inset-top,0px))]",
+          )}
         >
           <ul className="scrollbar-none flex gap-1 overflow-x-auto py-2">
             {TABS.map((t) => (

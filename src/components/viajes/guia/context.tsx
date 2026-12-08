@@ -10,6 +10,8 @@ import type { Place } from "@/lib/trip-guide";
  * hecho, y cómo saltar al mapa desde cualquier parte.
  */
 type Guide = {
+  /** La guía compartida con los demás: se ve lo marcado, pero no se marca. */
+  readOnly: boolean;
   place: (id: string) => Place | undefined;
   isDone: (key: string) => boolean;
   toggle: (key: string, label: string) => void;
@@ -29,12 +31,14 @@ export function GuideProvider({
   places,
   checks,
   showOnMap,
+  readOnly = false,
   children,
 }: {
   tripId: number;
   places: Place[];
   checks: string[];
   showOnMap: (id: string) => void;
+  readOnly?: boolean;
   children: React.ReactNode;
 }) {
   const [, startTransition] = useTransition();
@@ -51,6 +55,7 @@ export function GuideProvider({
   const byId = new Map(places.map((p) => [p.id, p]));
 
   function toggle(key: string, label: string) {
+    if (readOnly) return;
     const next = !done.has(key);
     startTransition(async () => {
       setDone({ key, done: next });
@@ -61,7 +66,7 @@ export function GuideProvider({
 
   return (
     <GuideContext.Provider
-      value={{ place: (id) => byId.get(id), isDone: (key) => done.has(key), toggle, showOnMap }}
+      value={{ readOnly, place: (id) => byId.get(id), isDone: (key) => done.has(key), toggle, showOnMap }}
     >
       {children}
     </GuideContext.Provider>

@@ -1,11 +1,11 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { logActivity } from "@/db/queries";
-import { activityLog, TRIP_KINDS, tripItems, trips } from "@/db/schema";
+import { activityLog, TRIP_KINDS, tripChecks, tripItems, trips } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth-server";
 import { parseLatLon } from "@/lib/geo";
 import { nowSeconds } from "@/lib/today";
@@ -175,6 +175,55 @@ export async function toggleTripItemDoneAction(input: unknown): Promise<TripResu
     return { ok: true };
   } catch (err) {
     console.error("[viajes] marcar falló:", err);
+    return { ok: false, error: "No se ha podido guardar." };
+  }
+}
+
+const checkSchema = z.object({
+  tripId: z.number().int().positive(),
+  key: z.string().min(1).max(80),
+  /** Lo que se lee en el feed: el nombre del sitio, no su clave. */
+  label: z.string().min(1).max(160),
+  done: z.boolean(),
+});
+
+/**
+ * Marcar algo de una guía cerrada como hecho.
+ *
+ * Idempotente por `(viaje, clave)`: marcar dos veces no duplica y desmarcar
+ * borra. Igual que en el tablero, el feed solo se entera de la primera vez.
+ */
+export async function toggleTripCheckAction(input: unknown): Promise<TripResult> {
+  if (!(await getCurrentUser())) return { ok: false, error: "Sin sesión." };
+
+  const parsed = checkSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+  const { tripId, key, label, done } = parsed.data;
+
+  try {
+    if (!done) {
+      await db.delete(tripChecks).where(and(eq(tripChecks.tripId, tripId), eq(tripChecks.key, key)));
+    } else {
+      await db.insert(tripChecks).values({ tripId, key }).onConflictDoNothing();
+
+      const refId = `viaje:${tripId}:${key}`;
+      const [already] = await db
+        .select({ id: activityLog.id })
+        .from(activityLog)
+        .where(eq(activityLog.refId, refId))
+        .limit(1);
+
+      if (!already) {
+        const [trip] = await db.select({ name: trips.name }).from(trips).where(eq(trips.id, tripId)).limit(1);
+        await logActivity({ module: "/viajes", kind: "hecho", summary: `${trip?.name ?? "Viaje"}: ${label}`, refId });
+      }
+    }
+
+    revalidatePath("/viajes", "layout");
+    revalidatePath("/");
+    return { ok: true };
+  } catch (err) {
+    console.error("[viajes] marcar casilla falló:", err);
     return { ok: false, error: "No se ha podido guardar." };
   }
 }

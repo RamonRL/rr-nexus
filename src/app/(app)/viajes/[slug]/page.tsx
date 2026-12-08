@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { TripBoard } from "@/components/viajes/TripBoard";
-import { getTrip } from "@/db/trip-queries";
+import { ZurichGuide } from "@/components/viajes/guia/ZurichGuide";
+import { ZURICH_SLUG } from "@/content/viajes/zurich";
+import { getTrip, getTripChecks } from "@/db/trip-queries";
 import { nowTime, today } from "@/lib/today";
 
 export async function generateMetadata({
@@ -24,6 +26,12 @@ export default async function ViajePage({
   const { slug } = await params;
   const data = await getTrip(slug);
   if (!data) notFound();
+
+  // Un viaje con guía cerrada se pinta con su guía; el resto, con el tablero.
+  if (slug === ZURICH_SLUG) {
+    const checks = await getTripChecks(data.trip.id);
+    return <ZurichGuide tripId={data.trip.id} checks={checks} today={today()} now={nowTime()} />;
+  }
 
   return (
     <div className="flex flex-col gap-8">

@@ -333,3 +333,134 @@ body.gym-focus {
   overflow: hidden;
   overscroll-behavior: none;
 }
+
+/* ── Guías de viaje: color por tipo de sitio ─────────────────────────────────
+ * La excepción declarada a «nada de arcoíris» (02-color.md, «Category / scoped
+ * color»): en el mapa de una ciudad el color ES la información —dónde se come,
+ * dónde hay mercadillo— y Ramon lo pidió así. Por eso vive acotado a
+ * `.trip-guide` y no en el skin: fuera de una guía estos tonos no existen.
+ * Misma L y C parecida para que se lean como familia; los hues, repartidos para
+ * que dos vecinos del mapa no se confundan. */
+.trip-guide {
+  --cat-base: oklch(0.96 0.01 250);
+  --cat-visita: oklch(0.80 0.14 70);
+  --cat-mirador: oklch(0.78 0.13 165);
+  --cat-mercadillo: oklch(0.70 0.19 25);
+  --cat-experiencia: oklch(0.74 0.15 305);
+  --cat-museo: oklch(0.76 0.11 235);
+  --cat-comer: oklch(0.86 0.15 100);
+  --cat-dulce: oklch(0.76 0.15 350);
+  --cat-bebida: oklch(0.74 0.12 130);
+  --cat-transporte: oklch(0.70 0.03 255);
+  --cat-excursion: oklch(0.82 0.11 200);
+}
+
+@layer utilities {
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* El marcador: un punto del color del tipo con un borde de la placa, para
+   * que se lea sobre cualquier calle. El hover y la selección solo escalan. */
+  .map-pin {
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 9999px;
+    background: var(--c);
+    color: var(--color-bg);
+    border: 2px solid var(--color-bg);
+    box-shadow: 0 2px 10px -2px color-mix(in oklch, var(--color-bg) 80%, transparent);
+    transition:
+      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    cursor: pointer;
+  }
+  .map-pin[data-tier="extra"] {
+    width: 0.95rem;
+    height: 0.95rem;
+    border-width: 1.5px;
+  }
+  .map-pin[data-done="true"] {
+    opacity: 0.45;
+  }
+  .map-pin:hover {
+    transform: scale(1.18);
+  }
+  .map-pin[data-active="true"] {
+    transform: scale(1.4);
+    box-shadow:
+      0 0 0 3px color-mix(in oklch, var(--c) 45%, transparent),
+      0 0 24px var(--c);
+    z-index: 2;
+  }
+  .map-pin[data-cat="base"] {
+    border-radius: 0.45rem;
+    width: 1.9rem;
+    height: 1.9rem;
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-accent) 55%, transparent), 0 0 22px var(--color-accent);
+  }
+
+  /* El nombre junto al marcador: aparece al acercar el mapa o al seleccionar. */
+  .map-label {
+    position: absolute;
+    left: calc(100% + 0.35rem);
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.3rem;
+    background: color-mix(in oklch, var(--color-bg) 82%, transparent);
+    color: var(--color-foreground);
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    letter-spacing: 0.06em;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .map-labels .map-pin[data-tier="esencial"] + .map-label,
+  .map-pin[data-active="true"] + .map-label {
+    opacity: 1;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-pin,
+  .map-label {
+    transition: none;
+  }
+}
+
+/* Fuera de @layer a propósito: el CSS de MapLibre no va en capas y le ganaría
+ * a cualquier regla con capa, por específica que fuera. */
+/* MapLibre trae su propio blanco: se lleva a la placa. */
+.trip-guide .maplibregl-ctrl-attrib,
+.trip-guide .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: color-mix(in oklch, var(--color-bg) 70%, transparent);
+  color: var(--color-muted-foreground);
+  font-size: 0.55rem;
+}
+.trip-guide .maplibregl-ctrl-attrib a {
+  color: var(--color-muted-foreground);
+}
+.trip-guide .maplibregl-ctrl-group {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: none;
+}
+.trip-guide .maplibregl-ctrl-group button + button {
+  border-top-color: var(--color-border);
+}
+.trip-guide .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) hue-rotate(180deg);
+}
+.trip-guide .maplibregl-user-location-dot,
+.trip-guide .maplibregl-user-location-dot::before {
+  background-color: var(--color-accent);
+}

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   index,
   integer,
+  primaryKey,
   real,
   sqliteTable,
   text,
@@ -725,6 +726,26 @@ export const tripItems = sqliteTable(
     index("trip_items_trip").on(t.tripId),
     index("trip_items_day").on(t.tripId, t.date),
   ],
+);
+
+/**
+ * Lo que ya se ha hecho en un viaje con guía cerrada (Zúrich).
+ *
+ * La guía es contenido del repo, no filas: aquí solo se guarda qué casillas
+ * están marcadas, por la clave que les da el contenido (`lindt`,
+ * `res-thermal`…). Clave natural `(tripId, key)`, así que marcar dos veces no
+ * duplica; desmarcar borra la fila.
+ */
+export const tripChecks = sqliteTable(
+  "trip_checks",
+  {
+    tripId: integer("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    at: integer("at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.tripId, t.key] })],
 );
 
 /* ── Colecciones ─────────────────────────────────────────────────────────── */

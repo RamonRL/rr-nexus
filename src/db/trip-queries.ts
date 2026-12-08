@@ -1,7 +1,7 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { tripItems, trips } from "@/db/schema";
+import { tripChecks, tripItems, trips } from "@/db/schema";
 import type { TripItem } from "@/lib/trips";
 
 /** Lecturas de Viajes. Como el resto del repo: nada de aquí lanza. */
@@ -36,6 +36,21 @@ export async function getTrips(): Promise<(TripRow & { planned: number; ideas: n
           ideas: mine.filter((i) => i.date == null).length,
         };
       });
+    },
+    [],
+  );
+}
+
+/** Las casillas marcadas de un viaje con guía cerrada. */
+export async function getTripChecks(tripId: number): Promise<string[]> {
+  return safe(
+    "getTripChecks",
+    async () => {
+      const rows = await db
+        .select({ key: tripChecks.key })
+        .from(tripChecks)
+        .where(eq(tripChecks.tripId, tripId));
+      return rows.map((r) => r.key);
     },
     [],
   );

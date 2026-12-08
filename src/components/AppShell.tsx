@@ -20,6 +20,7 @@ import {
   settingsItem,
 } from "@/components/nav-config";
 import { modStyle } from "@/components/patterns/module";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserMenu } from "@/components/UserMenu";
 import { cn } from "@/rr-design/components/cn";
 
@@ -405,6 +406,8 @@ function TopBar({
           ⌘K
         </kbd>
       </button>
+
+      <ThemeToggle className="my-2" />
 
       <span className="my-2 shrink-0">
         <UserMenu username={username} />

@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Expand, ListFilter, Minimize2, RotateCcw, X 
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CAT_ORDER, CATS, catColor, DAY_LABEL } from "@/components/viajes/guia/cats";
+import { useIsDark } from "@/components/ThemeToggle";
 import { useGuide } from "@/components/viajes/guia/context";
 import { PlaceCard } from "@/components/viajes/guia/PlaceCard";
 import {
@@ -35,7 +36,12 @@ import { cn } from "@/rr-design/components/cn";
  * duplicar nada en el lenguaje de estilos de MapLibre.
  */
 
-const STYLE = "https://tiles.openfreemap.org/styles/dark";
+/** Un estilo por tema: Positron es el claro de OpenFreeMap, sobrio como el oscuro. */
+const STYLES = {
+  dark: "https://tiles.openfreemap.org/styles/dark",
+  light: "https://tiles.openfreemap.org/styles/positron",
+} as const;
+const styleFor = (dark: boolean) => (dark ? STYLES.dark : STYLES.light);
 const OLD_TOWN: [number, number] = [8.5417, 47.3722];
 const EASE = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -134,9 +140,14 @@ export function CityMap({
   const holder = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const markers = useRef(new Map<string, Marker>());
+  /** El estilo puesto ahora, para no recargarlo si el tema no ha cambiado. */
+  const appliedStyle = useRef<string | null>(null);
 
   const [nodes, setNodes] = useState<[string, HTMLElement][]>([]);
   const [ready, setReady] = useState(false);
+  /** Sube cada vez que se carga un estilo: obliga a volver a poner la ruta. */
+  const [styleRev, setStyleRev] = useState(0);
+  const dark = useIsDark();
   const [panel, setPanel] = useState(false);
   const [full, setFull] = useState(false);
 
@@ -185,7 +196,7 @@ export function CityMap({
 
       const m = new maplibre.Map({
         container: holder.current,
-        style: STYLE,
+        style: (appliedStyle.current = styleFor(document.documentElement.classList.contains("dark"))),
         center: OLD_TOWN,
         zoom: 13.4,
         attributionControl: { compact: true },
@@ -221,9 +232,15 @@ export function CityMap({
         setSelected(null);
       });
 
-      m.on("load", () => {
+      // `style.load` salta al arrancar y otra vez tras cada `setStyle` (al cambiar
+      // de tema): ahí se repinta con los tokens del tema nuevo y se rehace la
+      // capa de la ruta, que se pierde con el estilo viejo.
+      m.on("style.load", () => {
         retint(m);
-        const accent = cssToRgba("var(--color-accent)") ?? "rgba(80, 140, 255, 1)";
+        setStyleRev((v) => v + 1);
+        setReady(true);
+        const accent = cssToRgba("var(--color-accent)");
+        if (!accent || m.getSource("route")) return;
         m.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
         m.addLayer({
           id: "route-glow",
@@ -239,7 +256,6 @@ export function CityMap({
           paint: { "line-color": accent, "line-width": 2.5, "line-dasharray": [2, 1.5] },
           layout: { "line-cap": "round", "line-join": "round" },
         });
-        setReady(true);
       });
     })();
 
@@ -277,7 +293,17 @@ export function CityMap({
             ]
           : [],
     });
-  }, [route, ready]);
+  }, [route, ready, styleRev]);
+
+  // Cambiar de tema cambia el mapa base entero; el resto lo rehace `style.load`.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const next = styleFor(dark);
+    if (appliedStyle.current === next) return;
+    appliedStyle.current = next;
+    map.setStyle(next, { diff: false });
+  }, [dark, ready]);
 
   // Encuadrar al cambiar el filtro (y una vez al estar listo).
   const framedFor = useRef<string | null>(null);

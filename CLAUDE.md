@@ -23,8 +23,12 @@ ha hecho un diseñador con criterio, o un prompt?*
 
 - **Español** en toda la UI y en los comentarios; inglés solo en identificadores
   de código. `<html lang="es">`.
-- **Solo tema oscuro.** `dark` va fijo en `<html>`, no hay toggle. Los tokens de
-  `:root` existen en el skin por si algún día cambia la decisión.
+- **Oscuro por defecto, claro a elección.** El botón de la cabecera
+  (`ThemeToggle`) cambia la clase `dark` de `<html>` y la guarda en la cookie
+  `rr_theme`, que el layout raíz lee en el servidor para que no haya fogonazo.
+  Todo se pinta con tokens, así que cambia solo; lo que no puede leer variables
+  CSS (el mapa de MapLibre) se entera con `useIsDark()`. Diseña cada pantalla
+  para los dos temas.
 - **`src/components/nav-config.ts` es la única fuente de verdad de la
   navegación.** El sidebar, la barra inferior, la paleta ⌘K y las cabeceras de
   módulo salen todos de ahí. Añadir un módulo = añadir una entrada, no tocar

@@ -12,10 +12,8 @@
 
 @layer base {
   /* Los selectores nativos (date, time, number) heredan el tema oscuro en vez
-   * de aparecer como un rectángulo blanco. */
-  input,
-  select,
-  textarea {
+   * de aparecer como un rectángulo blanco. En claro, los del navegador ya valen. */
+  .dark :is(input, select, textarea) {
     color-scheme: dark;
   }
 }
@@ -342,6 +340,21 @@ body.gym-focus {
  * Misma L y C parecida para que se lean como familia; los hues, repartidos para
  * que dos vecinos del mapa no se confundan. */
 .trip-guide {
+  --cat-base: oklch(0.22 0.03 255);
+  --cat-visita: oklch(0.62 0.15 60);
+  --cat-mirador: oklch(0.58 0.12 165);
+  --cat-mercadillo: oklch(0.56 0.20 25);
+  --cat-experiencia: oklch(0.55 0.18 305);
+  --cat-museo: oklch(0.55 0.13 240);
+  --cat-comer: oklch(0.68 0.15 95);
+  --cat-dulce: oklch(0.58 0.18 350);
+  --cat-bebida: oklch(0.56 0.13 135);
+  --cat-transporte: oklch(0.55 0.03 255);
+  --cat-excursion: oklch(0.58 0.11 210);
+}
+
+/* En oscuro, los mismos hues con más luz: sobre la placa navy tienen que brillar. */
+.dark .trip-guide {
   --cat-base: oklch(0.96 0.01 250);
   --cat-visita: oklch(0.80 0.14 70);
   --cat-mirador: oklch(0.78 0.13 165);
@@ -457,7 +470,8 @@ body.gym-focus {
 .trip-guide .maplibregl-ctrl-group button + button {
   border-top-color: var(--color-border);
 }
-.trip-guide .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+/* Los iconos de MapLibre son negros: solo en oscuro hay que darles la vuelta. */
+.dark .trip-guide .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
   filter: invert(1) hue-rotate(180deg);
 }
 .trip-guide .maplibregl-user-location-dot,

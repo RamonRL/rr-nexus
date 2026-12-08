@@ -10,8 +10,10 @@ import {
   TreePine,
   UtensilsCrossed,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { CityMap } from "@/components/viajes/guia/CityMap";
 import { GuideProvider } from "@/components/viajes/guia/context";
 import { FoodSection } from "@/components/viajes/guia/FoodSection";
@@ -36,6 +38,7 @@ import {
 } from "@/content/viajes/zurich";
 import { type DayKey, dayKeyFor, EMPTY_FILTER, type MapFilter, visiblePlaces } from "@/lib/trip-guide";
 import { cn } from "@/rr-design/components/cn";
+import banner from "../../../../images/banner_horizontal.png";
 
 /**
  * La guía de Zúrich: un plan para seguir con el móvil en la mano.
@@ -144,16 +147,23 @@ export function ZurichGuide({
               Viajes
             </Link>
           )}
-          <div className="flex items-center gap-2">
-            <span className="bg-mod h-px w-4" />
-            <span className="font-mono text-[0.6rem] uppercase tracking-[0.32em] text-muted-foreground">
-              17 → 20 dic 2026 · {TRIP.people} personas
-            </span>
+          {/* El banner ya lleva el nombre y las fechas: es la cabecera entera. A
+              sangre en el móvil, para que el texto de la imagen se lea grande. */}
+          <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-lg sm:border sm:border-border">
+            <Image
+              src={banner}
+              alt="Zúrich, del 17 al 20 de diciembre: el Limmat de noche con el Fraumünster y el Grossmünster iluminados"
+              priority
+              placeholder="blur"
+              sizes="(min-width: 1152px) 1152px, 100vw"
+              className="h-auto w-full"
+            />
+            <h1 className="sr-only">Zúrich, del 17 al 20 de diciembre de 2026</h1>
+            {shared ? (
+              // La compartida no tiene la cabecera de la app: el botón del tema va aquí.
+              <ThemeToggle className="absolute right-2 top-2 bg-bg/70 text-foreground backdrop-blur hover:bg-bg/90 sm:right-3 sm:top-3" />
+            ) : null}
           </div>
-          <h1 className="mt-2 font-display text-6xl leading-[0.85] sm:text-7xl">Zúrich</h1>
-          <p className="mt-3 max-w-prose font-editorial text-sm text-muted-foreground">
-            Mercadillos de Navidad, chocolate y el lago, a pie y en tranvía. Base en Glattpark, a nueve minutos del aeropuerto.
-          </p>
         </header>
 
         <nav
